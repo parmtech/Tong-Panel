@@ -127,6 +127,9 @@ TONG_TWO_TENANT_SITE_PREVIEW_DIR=/home/ci/wp-restore-preview \
   "$sites_test" -test.run '^TestWriteTwoTenantSitePreviewsForCleanVM$' -test.timeout=1m
 mapfile -t pool_users < <(awk -F ' = ' '/^user = / { print $2 }' /home/ci/wp-restore-preview/php-fpm-pools.conf)
 [[ "${#pool_users[@]}" == 2 && "${pool_users[0]}" != "${pool_users[1]}" ]]
+# Phase 1 -- create BOTH pool users (and their run dirs) before any check
+# runs as either of them. The cross-user check in phase 2 runs sudo as the
+# OTHER tenant's pool user, so no check may run until both users exist.
 for index in 0 1; do
   pool_user="${pool_users[$index]}"
   [[ "$pool_user" =~ ^[a-z_][a-z0-9_]*$ ]]
@@ -136,6 +139,14 @@ for index in 0 1; do
   if [[ "$index" == 0 ]]; then tenant=a; else tenant=b; fi
   sudo install -d -m 0755 "/run/tong/php/tenant-$tenant"
   sudo install -d -o "$pool_user" -g "$pool_user" -m 0700 "/srv/tong/tenants/tenant-$tenant/run/site-$tenant/tmp" "/srv/tong/tenants/tenant-$tenant/run/site-$tenant/sessions"
+done
+# Phase 2 -- per-tenant checks. Both pool users exist by now, so the
+# cross-user check below may run sudo as either tenant's pool user.
+# (Run 47283821406 failed here when the phases were merged: iteration 0
+# ran sudo as pool_users[1] before iteration 1 had created it.)
+for index in 0 1; do
+  pool_user="${pool_users[$index]}"
+  if [[ "$index" == 0 ]]; then tenant=a; else tenant=b; fi
   wordpress_root="/srv/tong/tenants/tenant-$tenant/sites/site-$tenant/public/wordpress"
   sudo chown -R "$pool_user:$pool_user" "$wordpress_root"
   sudo find "$wordpress_root" -type d -exec chmod 0755 {} +
