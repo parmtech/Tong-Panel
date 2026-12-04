@@ -76,6 +76,25 @@ func ParseMemAvailableKB(raw string) (uint64, error) {
 	return 0, errors.New("MemAvailable not found")
 }
 
+// ParseMemTotalKB extracts the kernel's MemTotal (the host's installed RAM).
+// The installer's RAM gate compares total RAM against the profile minimum;
+// MemAvailable alone cannot do that, because a healthy 1 GiB host reports
+// less than 1 GiB available. Unknown or malformed readings must not be
+// treated as zero memory.
+func ParseMemTotalKB(raw string) (uint64, error) {
+	for _, line := range strings.Split(raw, "\n") {
+		parts := strings.Fields(line)
+		if len(parts) == 3 && parts[0] == "MemTotal:" && parts[2] == "kB" {
+			v, err := strconv.ParseUint(parts[1], 10, 64)
+			if err != nil || v == 0 {
+				return 0, errors.New("invalid MemTotal")
+			}
+			return v, nil
+		}
+	}
+	return 0, errors.New("MemTotal not found")
+}
+
 // ParseListeningTCP reads kernel /proc/net/tcp{,6} snapshots. It does not
 // probe or bind host ports. A failed read is a warning, not an empty port list.
 func ParseListeningTCP(raw string) (map[uint16]bool, error) {
@@ -149,6 +168,8 @@ type Snapshot struct {
 	GOOS, Arch         string
 	MemAvailableKB     uint64
 	MemoryKnown        bool
+	MemTotalKB         uint64
+	MemTotalKnown      bool
 	DiskAvailableBytes uint64
 	DiskKnown          bool
 	TCPListening       map[uint16]bool
@@ -294,6 +315,9 @@ func DetectSnapshot(path string) (Snapshot, error) {
 	if data, err := os.ReadFile("/proc/meminfo"); err == nil {
 		if kb, err := ParseMemAvailableKB(string(data)); err == nil {
 			s.MemAvailableKB, s.MemoryKnown = kb, true
+		}
+		if kb, err := ParseMemTotalKB(string(data)); err == nil {
+			s.MemTotalKB, s.MemTotalKnown = kb, true
 		}
 	}
 	if runtime.GOOS == "linux" {
