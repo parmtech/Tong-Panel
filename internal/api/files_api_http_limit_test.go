@@ -13,13 +13,13 @@ import (
 )
 
 type httpLimitFileService struct {
-	writeCalls   int
-	tenantID     string
-	relative     string
-	maxBytes     int64
-	readBytes    int64
-	writeErr     error
-	published    bool
+	writeCalls int
+	tenantID   string
+	relative   string
+	maxBytes   int64
+	readBytes  int64
+	writeErr   error
+	published  bool
 }
 
 func (f *httpLimitFileService) ListForTenant(string, string, int) ([]TenantFileEntry, error) {
