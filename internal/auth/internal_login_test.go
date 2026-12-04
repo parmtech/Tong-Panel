@@ -764,7 +764,7 @@ func TestInternalLoginIssuesRevocableSessionWithAtomicAudit(t *testing.T) {
 	}
 	if result.Token == "" || result.CSRF == "" || result.Token == result.CSRF ||
 		result.Principal.Role != rbac.Owner || result.Principal.UserID != "user-a" ||
-		result.Expires != clock.Add(30*time.Minute) {
+		result.Expires != clock.Add(SessionAbsoluteLifetime) {
 		t.Fatalf("invalid issued login session metadata: %+v", result.Principal)
 	}
 	if p, ok := sessions.Check(result.Token); !ok || p.UserID != "user-a" ||
