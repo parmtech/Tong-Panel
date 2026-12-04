@@ -29,13 +29,19 @@ func setupInternalRecovery(t *testing.T) (*InternalRecoveryService, *SQLiteRecov
 	if err != nil {
 		t.Fatal(err)
 	}
-	service, err := NewInternalRecoveryService(db, store, limiter, budget)
+	box := newTestMFABox(t)
+	enrollment, err := NewMFAEnrollmentStore(db, box)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service, err := NewInternalRecoveryService(db, store, enrollment, limiter, budget)
 	if err != nil {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 10, 27, 2, 0, 0, 0, time.UTC)
 	limiter.now = func() time.Time { return now }
 	store.now = func() time.Time { return now }
+	enrollment.now = func() time.Time { return now }
 	service.now = func() time.Time { return now }
 	codes, err := store.IssueTrusted(context.Background(), "tenant-a", "user-a")
 	if err != nil {
@@ -85,7 +91,7 @@ func TestInternalRecoveryRequiresPasswordAndRevokesSessionsAcrossTenants(t *test
 		_ = db.QueryRow("SELECT role FROM memberships WHERE tenant_id='tenant-b' AND identity_id='user-a'").Scan(&actual)
 		t.Fatalf("issue tenant-b session role=%q err=%v", actual, err)
 	}
-	if err := service.RecoverTrusted(context.Background(), "tenant-a", "alice", "192.0.2.21", password, codes[0]); err != nil {
+	if _, err := service.RecoverTrusted(context.Background(), "tenant-a", "alice", "192.0.2.21", password, codes[0]); err != nil {
 		t.Fatal(err)
 	}
 	for _, token := range []string{first, second} {
@@ -100,7 +106,7 @@ func TestInternalRecoveryRequiresPasswordAndRevokesSessionsAcrossTenants(t *test
 	if err := db.QueryRow("SELECT count(*) FROM audit_events WHERE action='auth.recovery_consumed'").Scan(&consumed); err != nil || consumed != 1 {
 		t.Fatalf("successful recovery audit=%d err=%v", consumed, err)
 	}
-	if err := service.RecoverTrusted(context.Background(), "tenant-a", "alice", "192.0.2.21", password, codes[0]); !errors.Is(err, ErrRecoveryDenied) {
+	if _, err := service.RecoverTrusted(context.Background(), "tenant-a", "alice", "192.0.2.21", password, codes[0]); !errors.Is(err, ErrRecoveryDenied) {
 		t.Fatalf("replayed recovery accepted: %v", err)
 	}
 	var sessionsCreated int
@@ -119,7 +125,7 @@ func TestInternalRecoveryWrongPasswordDoesNotConsumeOrRevoke(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := service.RecoverTrusted(context.Background(), "tenant-a", "alice", "192.0.2.22", []byte("wrong password"), codes[0]); !errors.Is(err, ErrRecoveryDenied) {
+	if _, err := service.RecoverTrusted(context.Background(), "tenant-a", "alice", "192.0.2.22", []byte("wrong password"), codes[0]); !errors.Is(err, ErrRecoveryDenied) {
 		t.Fatalf("wrong password error=%v", err)
 	}
 	if _, ok := sessions.Check(token); !ok {
@@ -144,7 +150,7 @@ func TestInternalRecoveryLimiterRunsBeforePasswordVerification(t *testing.T) {
 			t.Fatalf("pre-admit %d: allowed=%t err=%v", i, allowed, err)
 		}
 	}
-	if err := service.RecoverTrusted(context.Background(), "tenant-a", "alice", "192.0.2.23", password, codes[0]); !errors.Is(err, ErrRecoveryDenied) {
+	if _, err := service.RecoverTrusted(context.Background(), "tenant-a", "alice", "192.0.2.23", password, codes[0]); !errors.Is(err, ErrRecoveryDenied) {
 		t.Fatalf("rate-limited recovery error=%v", err)
 	}
 	if verified != 0 {
@@ -175,7 +181,7 @@ func TestInternalRecoveryUsesDummyVerifierForAbsentDisabledAndCorruptAccounts(t 
 				}
 			}
 			before := len(verified)
-			if err := service.RecoverTrusted(context.Background(), "tenant-a", tc.user, "192.0.2.24", password, codes[0]); !errors.Is(err, ErrRecoveryDenied) {
+			if _, err := service.RecoverTrusted(context.Background(), "tenant-a", tc.user, "192.0.2.24", password, codes[0]); !errors.Is(err, ErrRecoveryDenied) {
 				t.Fatalf("generic denial error=%v", err)
 			}
 			if len(verified) != before+1 || verified[before] != service.dummyPHC {
@@ -210,7 +216,7 @@ func TestInternalRecoveryRechecksCredentialRoleAndEnrollmentSnapshot(t *testing.
 				}
 				return true
 			}
-			if err := service.RecoverTrusted(context.Background(), "tenant-a", "alice", "192.0.2.25", password, codes[0]); !errors.Is(err, ErrRecoveryDenied) {
+			if _, err := service.RecoverTrusted(context.Background(), "tenant-a", "alice", "192.0.2.25", password, codes[0]); !errors.Is(err, ErrRecoveryDenied) {
 				t.Fatalf("TOCTOU change accepted: %v", err)
 			}
 			if _, ok := sessions.Check(token); !ok {
@@ -238,7 +244,7 @@ func TestInternalRecoveryAuditFailureRollsBackConsumptionAndRevocation(t *testin
 		WHEN NEW.action='auth.recovery_consumed' BEGIN SELECT RAISE(ABORT,'test audit failure'); END`); err != nil {
 		t.Fatal(err)
 	}
-	if err := service.RecoverTrusted(context.Background(), "tenant-a", "alice", "192.0.2.26", password, codes[0]); err == nil {
+	if _, err := service.RecoverTrusted(context.Background(), "tenant-a", "alice", "192.0.2.26", password, codes[0]); err == nil {
 		t.Fatal("recovery succeeded without audit")
 	}
 	if _, ok := sessions.Check(token); !ok {
@@ -261,14 +267,14 @@ func TestInternalRecoveryRunsRealArgon2ForWrongAndCorrectPasswords(t *testing.T)
 	}
 	service.budget.verify = VerifyPassword
 	ctx := context.Background()
-	if err := service.RecoverTrusted(ctx, "tenant-a", "alice", "192.0.2.28", []byte("wrong but long enough password"), codes[0]); !errors.Is(err, ErrRecoveryDenied) {
+	if _, err := service.RecoverTrusted(ctx, "tenant-a", "alice", "192.0.2.28", []byte("wrong but long enough password"), codes[0]); !errors.Is(err, ErrRecoveryDenied) {
 		t.Fatalf("wrong password error=%v", err)
 	}
 	var remaining int
 	if err := db.QueryRow("SELECT count(*) FROM mfa_recovery_codes WHERE tenant_id='tenant-a' AND identity_id='user-a'").Scan(&remaining); err != nil || remaining != recoveryCodeCount {
 		t.Fatalf("real KDF wrong password consumed code: %d %v", remaining, err)
 	}
-	if err := service.RecoverTrusted(ctx, "tenant-a", "alice", "192.0.2.28", password, codes[0]); err != nil {
+	if _, err := service.RecoverTrusted(ctx, "tenant-a", "alice", "192.0.2.28", password, codes[0]); err != nil {
 		t.Fatalf("real Argon2 password denied recovery: %v", err)
 	}
 }
@@ -284,15 +290,27 @@ func TestNewInternalRecoveryServiceRequiresSharedDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := NewInternalRecoveryService(db, store, limiter, budget); err != nil {
+	box := newTestMFABox(t)
+	enrollment, err := NewMFAEnrollmentStore(db, box)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewInternalRecoveryService(db, store, enrollment, limiter, budget); err != nil {
 		t.Fatal(err)
 	}
 	otherStore, err := NewSQLiteRecoveryStore(otherDB, bytes.Repeat([]byte{0x93}, 32))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := NewInternalRecoveryService(db, otherStore, limiter, budget); !errors.Is(err, ErrRecoveryDenied) {
-		t.Fatalf("separate DB handle accepted: %v", err)
+	if _, err := NewInternalRecoveryService(db, otherStore, enrollment, limiter, budget); !errors.Is(err, ErrRecoveryDenied) {
+		t.Fatalf("separate recovery store accepted: %v", err)
+	}
+	otherEnrollment, err := NewMFAEnrollmentStore(otherDB, box)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewInternalRecoveryService(db, store, otherEnrollment, limiter, budget); !errors.Is(err, ErrRecoveryDenied) {
+		t.Fatalf("separate enrollment store accepted: %v", err)
 	}
 }
 
@@ -301,7 +319,7 @@ func TestInternalRecoveryWrongCodeAttemptsRemainDurable(t *testing.T) {
 	service.budget.verify = func(got []byte, phc string) bool {
 		return bytes.Equal(got, password) && phc == admissionTestPHC
 	}
-	if err := service.RecoverTrusted(context.Background(), "tenant-a", "alice", "192.0.2.27", password, fmt.Sprintf("%064x", 0)); !errors.Is(err, ErrRecoveryDenied) {
+	if _, err := service.RecoverTrusted(context.Background(), "tenant-a", "alice", "192.0.2.27", password, fmt.Sprintf("%064x", 0)); !errors.Is(err, ErrRecoveryDenied) {
 		t.Fatalf("wrong recovery code error=%v", err)
 	}
 	var attempts, denied int
@@ -311,7 +329,7 @@ func TestInternalRecoveryWrongCodeAttemptsRemainDurable(t *testing.T) {
 	if err := db.QueryRow("SELECT count(*) FROM audit_events WHERE action='auth.recovery_denied'").Scan(&denied); err != nil || denied != 1 {
 		t.Fatalf("wrong-code denial audit=%d err=%v", denied, err)
 	}
-	if err := service.RecoverTrusted(context.Background(), "tenant-a", "alice", "192.0.2.27", password, codes[0]); err != nil {
+	if _, err := service.RecoverTrusted(context.Background(), "tenant-a", "alice", "192.0.2.27", password, codes[0]); err != nil {
 		t.Fatalf("valid recovery after wrong code failed: %v", err)
 	}
 }
