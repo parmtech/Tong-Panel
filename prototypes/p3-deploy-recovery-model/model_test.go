@@ -49,6 +49,16 @@ func TestCannotRecordUnverifiedOrSubstitutedArtifact(t *testing.T) {
 	}
 }
 
+func TestStartCandidateRequiresRecordedArtifact(t *testing.T) {
+	m := New("release-old", "release-new", true)
+	if err := m.StartCandidate(); !errors.Is(err, ErrInvalidTransition) {
+		t.Fatalf("start without recorded artifact = %v, want invalid transition", err)
+	}
+	if m.State != StateReady || m.ArtifactRecorded || m.CandidateStarted || m.ActualRoute != m.PriorDigest {
+		t.Fatalf("rejected candidate start changed model: state=%q artifact=%t started=%t route=%q", m.State, m.ArtifactRecorded, m.CandidateStarted, m.ActualRoute)
+	}
+}
+
 func TestSwitchEffectIsNotSuccessUntilCandidateRouteObserved(t *testing.T) {
 	m := readyForSwitch(t)
 	if err := m.ApplySwitch(); err != nil {
@@ -104,6 +114,7 @@ func TestRecoveryAfterSerializedRestartBoundaries(t *testing.T) {
 				if err := m.RequestRollback(true, true); err != nil {
 					t.Fatal(err)
 				}
+				m.ObservedRoute = m.PriorDigest // The saved observation predates recovery.
 				return m
 			},
 			observedRoute: "release-new",
@@ -141,6 +152,48 @@ func TestRecoveryAfterSerializedRestartBoundaries(t *testing.T) {
 				t.Fatalf("recovery after restart = state %q outcome %q, want state %q outcome %q", restarted.State, restarted.Outcome, tt.wantState, tt.wantOutcome)
 			}
 		})
+	}
+}
+
+func TestAmbiguousRouteObservation(t *testing.T) {
+	const sharedDigest = "release-shared"
+	for _, tc := range []struct {
+		state           State
+		priorDigest     string
+		candidateDigest string
+		recordedOutcome string
+		wantState       State
+		wantOutcome     string
+	}{
+		{StateSwitching, sharedDigest, sharedDigest, "", StateUncertain, "uncertain"},
+		{StateRollingBack, sharedDigest, sharedDigest, "", StateUncertain, "uncertain"},
+		{StateSwitching, "", "", "", StateUncertain, "uncertain"},
+		{StateRollingBack, "", "", "", StateUncertain, "uncertain"},
+		{StateSwitching, "", "release-new", "", StateUncertain, "uncertain"},
+		{StateRollingBack, "", "release-new", "", StateUncertain, "uncertain"},
+		{StateRolledBack, "", "release-new", "rolled_back", StateUncertain, "uncertain"},
+		{StateActive, sharedDigest, sharedDigest, "promoted", StateActive, "promoted"},
+		{StateRolledBack, sharedDigest, sharedDigest, "rolled_back", StateRolledBack, "rolled_back"},
+	} {
+		for _, actualRoute := range []string{tc.priorDigest, "other-release"} {
+			t.Run(string(tc.state)+"/prior="+tc.priorDigest+"/candidate="+tc.candidateDigest+"/actual="+actualRoute, func(t *testing.T) {
+				m := Model{
+					State: tc.state, Outcome: tc.recordedOutcome, PriorDigest: tc.priorDigest, CandidateDigest: tc.candidateDigest,
+					CandidateVerified: true, ArtifactRecorded: true, CandidateStarted: true, HealthPassed: true,
+					ActualRoute: actualRoute, ObservedRoute: "earlier-observation",
+				}
+				for attempt := 1; attempt <= 2; attempt++ {
+					m = restartModel(t, &m)
+					m.Recover(tc.priorDigest)
+					if m.State != tc.wantState || m.Outcome != tc.wantOutcome {
+						t.Fatalf("observation %d: state=%q outcome=%q, want %q and %q", attempt, m.State, m.Outcome, tc.wantState, tc.wantOutcome)
+					}
+					if m.ActualRoute != actualRoute || m.ObservedRoute != tc.priorDigest {
+						t.Fatalf("observation %d: actual=%q observed=%q, want %q and %q", attempt, m.ActualRoute, m.ObservedRoute, actualRoute, tc.priorDigest)
+					}
+				}
+			})
+		}
 	}
 }
 
@@ -383,6 +436,38 @@ func TestRepeatedRollbackRecoveryIsIdempotent(t *testing.T) {
 	}
 }
 
+func TestRollbackRecoveryWithIncompleteCandidateProofAfterRestart(t *testing.T) {
+	pending := readyForSwitch(t)
+	if err := pending.ApplySwitch(); err != nil {
+		t.Fatal(err)
+	}
+	pending.Recover(pending.CandidateDigest)
+	if err := pending.RequestRollback(true, true); err != nil {
+		t.Fatal(err)
+	}
+	pending.ObservedRoute = pending.PriorDigest // The fresh observation must replace this saved route.
+
+	for _, tc := range []struct {
+		name   string
+		mutate func(*Model)
+	}{
+		{name: "candidate verification", mutate: func(m *Model) { m.CandidateVerified = false }},
+		{name: "artifact record", mutate: func(m *Model) { m.ArtifactRecorded = false }},
+		{name: "candidate started", mutate: func(m *Model) { m.CandidateStarted = false }},
+		{name: "health check", mutate: func(m *Model) { m.HealthPassed = false }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			snapshot := *pending
+			tc.mutate(&snapshot)
+			restarted := restartModel(t, &snapshot)
+			restarted.Recover(restarted.CandidateDigest)
+			if restarted.State != StateUncertain || restarted.Outcome != "uncertain" || restarted.ActualRoute != snapshot.ActualRoute || restarted.ObservedRoute != snapshot.CandidateDigest {
+				t.Fatalf("rollback recovery with missing proof = state %q outcome %q actual=%q observed=%q", restarted.State, restarted.Outcome, restarted.ActualRoute, restarted.ObservedRoute)
+			}
+		})
+	}
+}
+
 func TestRepeatedRollbackNotObservedRecoveryIsIdempotentAfterSnapshotRoundTrip(t *testing.T) {
 	m := readyForSwitch(t)
 	if err := m.ApplySwitch(); err != nil {
@@ -408,6 +493,56 @@ func TestRepeatedRollbackNotObservedRecoveryIsIdempotentAfterSnapshotRoundTrip(t
 	}
 }
 
+func TestActiveRecoveryRequiresKnownOutcome(t *testing.T) {
+	promoted := readyForSwitch(t)
+	if err := promoted.ApplySwitch(); err != nil {
+		t.Fatal(err)
+	}
+	promoted.Recover(promoted.CandidateDigest)
+	rollback := *promoted
+	if err := rollback.RequestRollback(true, true); err != nil {
+		t.Fatal(err)
+	}
+	rollback.Recover(rollback.CandidateDigest)
+	if promoted.Outcome != "promoted" || rollback.Outcome != "rollback_not_observed" {
+		t.Fatalf("unexpected initial outcomes: promotion=%q rollback=%q", promoted.Outcome, rollback.Outcome)
+	}
+	promoted.Outcome, rollback.Outcome = "", ""
+	if *promoted != rollback {
+		t.Fatal("expected both histories to have identical records after losing the outcome")
+	}
+
+	for _, tc := range []struct {
+		name, savedOutcome string
+		wantState          State
+		wantOutcome        string
+	}{
+		{"promotion", "promoted", StateActive, "promoted"},
+		{"rollback not observed", "rollback_not_observed", StateActive, "rollback_not_observed"},
+		{"missing", "", StateUncertain, "uncertain"},
+		{"contradictory rollback", "rolled_back", StateUncertain, "uncertain"},
+		{"contradictory failed promotion", "not_promoted", StateUncertain, "uncertain"},
+		{"contradictory uncertainty", "uncertain", StateUncertain, "uncertain"},
+		{"unrecognized", "unrecognized-outcome", StateUncertain, "uncertain"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			snapshot := rollback
+			snapshot.Outcome = tc.savedOutcome
+			snapshot.ObservedRoute = snapshot.PriorDigest
+			restarted := snapshot
+			for attempt := 1; attempt <= 2; attempt++ {
+				restarted = restartModel(t, &restarted)
+				restarted.Recover(snapshot.CandidateDigest)
+				if restarted.State != tc.wantState || restarted.Outcome != tc.wantOutcome ||
+					restarted.ActualRoute != snapshot.ActualRoute || restarted.ObservedRoute != snapshot.CandidateDigest {
+					t.Fatalf("recovery %d with saved outcome %q = state %q outcome %q actual %q observed %q",
+						attempt, tc.savedOutcome, restarted.State, restarted.Outcome, restarted.ActualRoute, restarted.ObservedRoute)
+				}
+			}
+		})
+	}
+}
+
 func TestContradictoryObservationAfterRollbackBecomesUncertain(t *testing.T) {
 	m := readyForSwitch(t)
 	if err := m.ApplySwitch(); err != nil {
@@ -430,11 +565,13 @@ func TestContradictoryObservationAfterRollbackBecomesUncertain(t *testing.T) {
 func TestPriorReleaseMustBeAvailableAndVerifiedForRollback(t *testing.T) {
 	tests := []struct {
 		name           string
+		priorDigest    string
 		priorAvailable bool
 		priorVerified  bool
 	}{
-		{name: "unavailable", priorAvailable: false, priorVerified: true},
-		{name: "unverified", priorAvailable: true, priorVerified: false},
+		{name: "unavailable", priorDigest: "release-old", priorAvailable: false, priorVerified: true},
+		{name: "unverified", priorDigest: "release-old", priorAvailable: true, priorVerified: false},
+		{name: "missing prior digest", priorDigest: "", priorAvailable: true, priorVerified: true},
 	}
 
 	for _, tc := range tests {
@@ -445,6 +582,7 @@ func TestPriorReleaseMustBeAvailableAndVerifiedForRollback(t *testing.T) {
 			}
 			m.Recover(m.CandidateDigest)
 
+			m.PriorDigest = tc.priorDigest
 			if err := m.RequestRollback(tc.priorAvailable, tc.priorVerified); !errors.Is(err, ErrInvalidTransition) {
 				t.Fatalf("rollback request error = %v, want invalid transition", err)
 			}
@@ -458,11 +596,13 @@ func TestPriorReleaseMustBeAvailableAndVerifiedForRollback(t *testing.T) {
 func TestApplyRollbackRechecksPriorReleaseProof(t *testing.T) {
 	proofLoss := []struct {
 		name           string
+		priorDigest    string
 		priorAvailable bool
 		priorVerified  bool
 	}{
-		{name: "prior release unavailable", priorAvailable: false, priorVerified: true},
-		{name: "prior release unverified", priorAvailable: true, priorVerified: false},
+		{name: "prior release unavailable", priorDigest: "release-old", priorAvailable: false, priorVerified: true},
+		{name: "prior release unverified", priorDigest: "release-old", priorAvailable: true, priorVerified: false},
+		{name: "prior digest lost", priorDigest: "", priorAvailable: true, priorVerified: true},
 	}
 
 	for _, tc := range proofLoss {
@@ -475,6 +615,7 @@ func TestApplyRollbackRechecksPriorReleaseProof(t *testing.T) {
 			if err := m.RequestRollback(true, true); err != nil {
 				t.Fatal(err)
 			}
+			m.PriorDigest = tc.priorDigest
 			if err := m.ApplyRollback(tc.priorAvailable, tc.priorVerified); !errors.Is(err, ErrInvalidTransition) {
 				t.Fatalf("rollback effect without complete prior-release proof = %v, want invalid transition", err)
 			}
@@ -511,21 +652,26 @@ func TestTransitionGuardsRejectCallsOutsideTheirState(t *testing.T) {
 
 // This test constructs inconsistent in-memory records solely to exercise the guard predicates;
 // these states are not reachable through the legal model transition sequence.
-func TestRequestSwitchRequiresHealthAndArtifactProof(t *testing.T) {
+func TestRequestSwitchRequiresHealthyCandidateProof(t *testing.T) {
 	tests := []struct {
-		name             string
-		artifactRecorded bool
-		healthPassed     bool
+		name              string
+		candidateVerified bool
+		candidateStarted  bool
+		artifactRecorded  bool
+		healthPassed      bool
 	}{
-		{name: "health proof missing", artifactRecorded: true, healthPassed: false},
-		{name: "artifact proof missing", artifactRecorded: false, healthPassed: true},
+		{name: "candidate verification missing", candidateVerified: false, candidateStarted: true, artifactRecorded: true, healthPassed: true},
+		{name: "candidate start missing", candidateVerified: true, candidateStarted: false, artifactRecorded: true, healthPassed: true},
+		{name: "health proof missing", candidateVerified: true, candidateStarted: true, artifactRecorded: true, healthPassed: false},
+		{name: "artifact proof missing", candidateVerified: true, candidateStarted: true, artifactRecorded: false, healthPassed: true},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			m := New("release-old", "release-new", true)
 			m.State = StateHealthy
-			m.CandidateStarted = true
+			m.CandidateVerified = tc.candidateVerified
+			m.CandidateStarted = tc.candidateStarted
 			m.ArtifactRecorded = tc.artifactRecorded
 			m.HealthPassed = tc.healthPassed
 			if err := m.RequestSwitch(); !errors.Is(err, ErrInvalidTransition) {
@@ -562,14 +708,14 @@ func TestAdmissionRejectsKeyReuseWithDifferentPayload(t *testing.T) {
 	}
 	changed := request
 	changed.PayloadDigest = "digest-b"
-	if _, err := model.Admit(changed); !errors.Is(err, ErrIdempotencyConflict) {
-		t.Fatalf("changed payload error = %v", err)
+	if conflictID, err := model.Admit(changed); conflictID != "" || !errors.Is(err, ErrIdempotencyConflict) {
+		t.Fatalf("changed payload = id %q, error %v; want empty id and idempotency conflict", conflictID, err)
 	}
 	if retryID, err := model.Admit(request); err != nil || retryID != originalID {
 		t.Fatalf("original retry after conflict = id %q, error %v; want original id %q", retryID, err, originalID)
 	}
-	if _, err := model.Admit(changed); !errors.Is(err, ErrIdempotencyConflict) {
-		t.Fatalf("repeated changed payload error = %v, want idempotency conflict", err)
+	if conflictID, err := model.Admit(changed); conflictID != "" || !errors.Is(err, ErrIdempotencyConflict) {
+		t.Fatalf("repeated changed payload = id %q, error %v; want empty id and idempotency conflict", conflictID, err)
 	}
 	if model.JobCount() != 1 {
 		t.Fatalf("conflict changed job count to %d", model.JobCount())
@@ -636,23 +782,93 @@ func TestAdmissionSameKeyDifferentPayloadAcrossScopesIsIndependent(t *testing.T)
 }
 
 func TestAdmissionRejectsMissingScopeOrIdempotencyFields(t *testing.T) {
-	model := NewAdmissionModel()
 	request := AdmissionRequest{TenantID: "tenant-a", AppID: "app-a", Key: "request-1", PayloadDigest: "digest-a"}
-	for _, mutate := range []func(*AdmissionRequest){
-		func(r *AdmissionRequest) { r.TenantID = "" },
-		func(r *AdmissionRequest) { r.AppID = "" },
-		func(r *AdmissionRequest) { r.Key = "" },
-		func(r *AdmissionRequest) { r.PayloadDigest = "" },
-	} {
-		bad := request
-		mutate(&bad)
-		if _, err := model.Admit(bad); !errors.Is(err, ErrInvalidAdmission) {
-			t.Fatalf("invalid request error = %v", err)
+	fields := []struct {
+		name   string
+		mutate func(*AdmissionRequest, string)
+	}{
+		{name: "tenant", mutate: func(r *AdmissionRequest, value string) { r.TenantID = value }},
+		{name: "app", mutate: func(r *AdmissionRequest, value string) { r.AppID = value }},
+		{name: "key", mutate: func(r *AdmissionRequest, value string) { r.Key = value }},
+		{name: "payload digest", mutate: func(r *AdmissionRequest, value string) { r.PayloadDigest = value }},
+	}
+	values := []struct {
+		name  string
+		value string
+	}{
+		{name: "empty", value: ""},
+		{name: "ASCII whitespace", value: " \t\r\n"},
+		{name: "Unicode whitespace", value: "\u00a0\u2003"},
+	}
+	for _, field := range fields {
+		for _, value := range values {
+			t.Run(field.name+"/"+value.name, func(t *testing.T) {
+				model := NewAdmissionModel()
+				bad := request
+				field.mutate(&bad, value.value)
+				jobID, err := model.Admit(bad)
+				if !errors.Is(err, ErrInvalidAdmission) {
+					t.Fatalf("invalid request error = %v, want %v", err, ErrInvalidAdmission)
+				}
+				if jobID != "" {
+					t.Fatalf("invalid request job ID = %q, want empty", jobID)
+				}
+				if got := model.JobCount(); got != 0 {
+					t.Fatalf("invalid request created %d jobs, want 0", got)
+				}
+			})
 		}
 	}
-	if model.JobCount() != 0 {
-		t.Fatalf("invalid requests created %d jobs", model.JobCount())
-	}
+}
+
+func TestAdmissionDoesNotNormalizeNonblankValues(t *testing.T) {
+	t.Run("scope strings remain distinct", func(t *testing.T) {
+		base := AdmissionRequest{TenantID: "tenant-a", AppID: "app-a", Key: "request-1", PayloadDigest: "digest-a"}
+		variants := []struct {
+			name   string
+			mutate func(*AdmissionRequest)
+		}{
+			{name: "tenant", mutate: func(r *AdmissionRequest) { r.TenantID = " tenant-a " }},
+			{name: "app", mutate: func(r *AdmissionRequest) { r.AppID = " app-a " }},
+			{name: "key", mutate: func(r *AdmissionRequest) { r.Key = " request-1 " }},
+		}
+		for _, variant := range variants {
+			t.Run(variant.name, func(t *testing.T) {
+				model := NewAdmissionModel()
+				firstID, err := model.Admit(base)
+				if err != nil {
+					t.Fatalf("admit base request: %v", err)
+				}
+				changedScope := base
+				variant.mutate(&changedScope)
+				secondID, err := model.Admit(changedScope)
+				if err != nil {
+					t.Fatalf("admit request with nonblank surrounding whitespace: %v", err)
+				}
+				if secondID == firstID {
+					t.Fatalf("nonblank %s whitespace normalized into original scope job %q", variant.name, firstID)
+				}
+				if got := model.JobCount(); got != 2 {
+					t.Fatalf("job count = %d, want 2", got)
+				}
+			})
+		}
+	})
+
+	t.Run("payload digest comparison preserves original string", func(t *testing.T) {
+		model := NewAdmissionModel()
+		request := AdmissionRequest{TenantID: "tenant-a", AppID: "app-a", Key: "request-1", PayloadDigest: "digest-a"}
+		if _, err := model.Admit(request); err != nil {
+			t.Fatalf("admit base request: %v", err)
+		}
+		request.PayloadDigest = " digest-a "
+		if jobID, err := model.Admit(request); !errors.Is(err, ErrIdempotencyConflict) || jobID != "" {
+			t.Fatalf("padded digest retry = (%q, %v), want empty ID and conflict", jobID, err)
+		}
+		if got := model.JobCount(); got != 1 {
+			t.Fatalf("job count = %d, want 1", got)
+		}
+	})
 }
 
 func TestConcurrentIdenticalAdmissionRetriesReturnOneJob(t *testing.T) {

@@ -43,6 +43,10 @@ def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
+def _reject_json_constant(value: str) -> None:
+    raise ValueError(f"non-standard JSON constant: {value}")
+
+
 def profile_fingerprint(profile: dict[str, Any]) -> str:
     """Return a stable digest for the exact profile fields used by this draft."""
     components = profile.get("components")
@@ -418,7 +422,11 @@ def _read_matrix(path: Path) -> Any:
         raw = source.read(MAX_MATRIX_BYTES + 1)
     if len(raw) > MAX_MATRIX_BYTES:
         raise ValueError("matrix exceeds size limit")
-    return json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_object)
+    return json.loads(
+        raw.decode("utf-8"),
+        object_pairs_hook=_unique_object,
+        parse_constant=_reject_json_constant,
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -433,16 +441,25 @@ def main(argv: list[str] | None = None) -> int:
         help="exact source commit being audited; must match the matrix and each evidence record",
     )
     args = parser.parse_args(argv)
-    root = args.root.resolve()
-    matrix_path = args.matrix if args.matrix.is_absolute() else root / args.matrix
     errors: list[str] = []
-    _local_file(root, matrix_path.relative_to(root).as_posix() if matrix_path.is_relative_to(root) else None, "matrix", errors)
-    if not errors:
-        try:
-            matrix = _read_matrix(matrix_path)
+    try:
+        root = args.root.resolve()
+        matrix_path = args.matrix if args.matrix.is_absolute() else root / args.matrix
+        checked_path = _local_file(
+            root,
+            matrix_path.relative_to(root).as_posix() if matrix_path.is_relative_to(root) else None,
+            "matrix",
+            errors,
+        )
+        if checked_path is not None:
+            # Read the checked target rather than traversing the caller's symlink
+            # again. Retargeting that original symlink after validation no longer
+            # changes the target read. The resolved target and its parents must be
+            # stable: pathlib does not provide atomic hostile-tree containment.
+            matrix = _read_matrix(checked_path)
             errors = audit_matrix(matrix, root, args.expected_source_commit)
-        except (OSError, UnicodeError, json.JSONDecodeError, DuplicateJSONKey, ValueError, RecursionError) as exc:
-            errors = [f"matrix_unreadable:{type(exc).__name__}"]
+    except (OSError, UnicodeError, json.JSONDecodeError, DuplicateJSONKey, ValueError, RuntimeError) as exc:
+        errors = [f"matrix_unreadable:{type(exc).__name__}"]
     result = {
         "tool_scope": "draft structural consistency only",
         "structurally_valid": not errors,

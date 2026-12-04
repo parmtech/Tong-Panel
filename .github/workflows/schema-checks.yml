@@ -3,11 +3,13 @@ on:
   push:
     paths:
       - 'db/**'
+      - 'internal/database/database.go'
       - 'internal/database/migrations/**'
       - '.github/workflows/schema-checks.yml'
   pull_request:
     paths:
       - 'db/**'
+      - 'internal/database/database.go'
       - 'internal/database/migrations/**'
       - '.github/workflows/schema-checks.yml'
 permissions:

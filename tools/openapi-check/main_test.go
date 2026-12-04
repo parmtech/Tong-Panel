@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -101,6 +102,33 @@ func TestLoadContractRejectsExternalReferencesAndInvalidDocuments(t *testing.T) 
 		if _, err := loadContract(context.Background(), []byte(input)); err == nil {
 			t.Fatal("accepted invalid or externally referenced contract")
 		}
+	}
+}
+
+func TestLoadContractStringEncoding(t *testing.T) {
+	for _, tc := range []struct{ name, wireTitle, wantTitle string }{
+		{"literal Unicode", "café", "café"},
+		{"literal replacement character", "\uFFFD", "\uFFFD"},
+		{"paired Unicode escapes", `\ud83d\ude80`, "\U0001F680"},
+		{"malformed UTF-8", "fixture\xe2(\xa1", ""},
+		{"truncated UTF-8", "fixture\xe2\x82", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			input := strings.Replace(minimalContract, "synthetic test", tc.wireTitle, 1)
+			doc, err := loadContract(context.Background(), []byte(input))
+			if tc.wantTitle == "" {
+				if doc != nil || err == nil || err.Error() != "contract must be JSON with internal references only" {
+					t.Fatalf("expected generic contract error, got %v", err)
+				}
+				return
+			}
+			if err != nil || doc == nil || doc.Info == nil {
+				t.Fatalf("could not load valid title: %v", err)
+			}
+			if doc.Info.Title != tc.wantTitle {
+				t.Fatalf("title = %q, want %q", doc.Info.Title, tc.wantTitle)
+			}
+		})
 	}
 }
 
@@ -249,8 +277,16 @@ func TestDecodeReportRejectsDuplicateJSONMembersInReportObjects(t *testing.T) {
 			input: strings.Replace(valid, `"status":201`, `"Status":201,"status":201`, 1),
 		},
 		{
+			name:  "escaped Unicode fold matching the same field",
+			input: strings.Replace(valid, `"status":201`, `"\u017ftatus":201,"status":201`, 1),
+		},
+		{
 			name:  "duplicate nested header map field",
 			input: strings.Replace(valid, `"Content-Type":["application/json"]`, `"Content-Type":["application/json"],"Content-Type":["text/plain"]`, 1),
+		},
+		{
+			name:  "escaped case-variant in a nested header map",
+			input: strings.Replace(valid, `"Content-Type":["application/json"]`, `"Content-Type":["application/json"],"content\u002dtype":["text/plain"]`, 1),
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -266,18 +302,77 @@ func TestDecodeReportRejectsDuplicateJSONMembersInReportObjects(t *testing.T) {
 	}
 }
 
-func TestDecodeReportRejectsObjectWithTooManyMembers(t *testing.T) {
-	var input strings.Builder
-	input.WriteString(`{"cases":[{`)
-	for i := 0; i < 17; i++ {
-		if i > 0 {
-			input.WriteByte(',')
-		}
-		input.WriteString(`"` + string(rune('a'+i)) + `":null`)
+func TestDecodeReportObjectMemberLimit(t *testing.T) {
+	for _, count := range []int{16, 17} {
+		t.Run(fmt.Sprintf("%d members", count), func(t *testing.T) {
+			sample := validSample()
+			sample.RequestHeaders = make(http.Header)
+			for i := 0; i < count; i++ {
+				sample.RequestHeaders.Set(fmt.Sprintf("X-Fixture-%d", i), "value")
+			}
+			data, err := json.Marshal(contractReport{Cases: []contractCase{sample}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = decodeReport(data)
+			if count == 16 && err != nil {
+				t.Fatalf("rejected object at the limit: %v", err)
+			}
+			if count == 17 && (err == nil || err.Error() != "handler report is invalid") {
+				t.Fatalf("expected redacted member limit failure, got %v", err)
+			}
+		})
 	}
-	input.WriteString(`}]}`)
-	if _, err := decodeReport([]byte(input.String())); err == nil || err.Error() != "handler report is invalid" {
-		t.Fatalf("expected redacted object member limit failure, got %v", err)
+}
+
+func TestScanReportNestingLimit(t *testing.T) {
+	nest := func(arrays int, value string) string {
+		return strings.Repeat("[", arrays) + value + strings.Repeat("]", arrays)
+	}
+	for _, tc := range []struct {
+		name, input string
+		valid       bool
+	}{
+		{"64 levels, scalar leaf", nest(64, "null"), true},
+		{"64 levels, empty array", nest(63, "[]"), true},
+		{"64 levels, empty object", nest(63, "{}"), true},
+		{"65 levels, scalar leaf", nest(65, "null"), false},
+		{"65 levels, empty array", nest(64, "[]"), false},
+		{"65 levels, empty object", nest(64, "{}"), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := rejectDuplicateJSONMembers([]byte(tc.input))
+			if tc.valid != (err == nil) {
+				t.Fatalf("valid = %t, scanner error = %v", tc.valid, err)
+			}
+		})
+	}
+}
+
+func TestDecodeReportStringEncoding(t *testing.T) {
+	for _, tc := range []struct {
+		name, wire, decoded string
+	}{
+		{"valid UTF-8", "caf\u00e9", "caf\u00e9"},
+		{"explicit replacement character", `\ufffd`, "\ufffd"},
+		{"paired Unicode escapes", `\ud83d\ude80`, "\U0001f680"},
+		{"malformed UTF-8", "fixture\xff", ""},
+		{"truncated UTF-8", "fixture\xe2\x82", ""},
+		{"malformed Unicode escape", `\u12xz`, ""},
+		{"unknown escape", `\q`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			report, err := decodeReport([]byte(`{"cases":[{"name":"` + tc.wire + `"}]}`))
+			if tc.decoded == "" {
+				if err == nil || err.Error() != "handler report is invalid" {
+					t.Fatalf("expected redacted encoding failure, got %v", err)
+				}
+				return
+			}
+			if err != nil || len(report.Cases) != 1 || report.Cases[0].Name != tc.decoded {
+				t.Fatalf("valid encoded name did not round trip: %v", err)
+			}
+		})
 	}
 }
 

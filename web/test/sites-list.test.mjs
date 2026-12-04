@@ -20,6 +20,62 @@ test('loads bounded ordered pages through same-origin requests', async () => {
     assert.equal(second.sites[0].site_id, 'site050');
 });
 
+test('checks declared length for unencoded site lists and accepts decoded compression', async () => {
+    const page = { sites: [item(0)], next_after: '' };
+    const json = JSON.stringify(page);
+    const size = new TextEncoder().encode(json).byteLength;
+    const load = (length, encoding) => loadSitesPage('', async () => new Response(json, { headers: {
+        'Content-Type': 'application/json',
+        ...(length === undefined ? {} : { 'Content-Length': String(length) }),
+        ...(encoding ? { 'Content-Encoding': encoding } : {}),
+    } }));
+    for (const encoding of [undefined, 'Identity', 'Identity,  IDENTITY']) {
+        for (const length of [size - 1, size + 1]) {
+            await assert.rejects(load(length, encoding), { message: 'Sites could not be loaded. Try again.' });
+        }
+        assert.deepEqual(await load(size, encoding), page);
+    }
+    assert.deepEqual(await load(), page);
+    for (const encoding of ['gzip', 'identity, gzip']) {
+        assert.deepEqual(await load(2, encoding), page);
+    }
+});
+
+test('rejects leading and trailing hyphens in site IDs and cursors while allowing a hyphenated prefix', async () => {
+    let cursorRequests = 0;
+    const fetchCursor = async () => {
+        cursorRequests++;
+        return response({ sites: [], next_after: '' });
+    };
+    for (const id of ['-site', 'site-']) {
+        const badPage = { sites: [{ ...item(0), site_id: id }], next_after: '' };
+        await assert.rejects(loadSitesPage('', async () => response(badPage)), { message: 'Sites could not be loaded. Try again.' });
+        await assert.rejects(loadSitesPage(id, fetchCursor), { message: 'Sites could not be loaded.' });
+    }
+    assert.equal(cursorRequests, 0);
+
+    const page = await loadSitesPage('app-0', async path => {
+        assert.equal(path, '/api/v1/sites?limit=50&after=app-0&prefix=app-');
+        return response({ sites: [{ ...item(0), site_id: 'app-1' }], next_after: '' });
+    }, undefined, 'app-');
+    assert.equal(page.sites[0].site_id, 'app-1');
+});
+
+test('validates primary domains in site summaries', async () => {
+    const loadDomain = domain => loadSitesPage('', async () => response({
+        sites: [{ ...item(0), primary_domain: domain }],
+        next_after: '',
+    }));
+
+    for (const domain of ['bad..example', '-bad.example', 'localhost', '127.0.0.1']) {
+        await assert.rejects(loadDomain(domain), { message: 'Sites could not be loaded. Try again.' }, domain);
+    }
+    for (const domain of ['example.test', '01.2.3.4']) {
+        const page = await loadDomain(domain);
+        assert.equal(page.sites[0].primary_domain, domain);
+    }
+});
+
 test('rejects malformed pages and unsafe cursors without reflecting server data', async () => {
     await assert.rejects(loadSitesPage('../bad', () => assert.fail('unsafe request')));
     for (const body of [

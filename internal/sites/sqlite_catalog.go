@@ -123,31 +123,58 @@ func (c *Catalog) AddAliasDomain(ctx context.Context, tenantID, siteID, rawDomai
 	if err != nil {
 		return DomainClaim{}, err
 	}
-	var siteExists bool
-	if err := c.db.QueryRowContext(ctx,
-		"SELECT EXISTS(SELECT 1 FROM sites WHERE tenant_id=? AND site_id=?)",
-		tenantID, siteID).Scan(&siteExists); err != nil {
-		return DomainClaim{}, fmt.Errorf("check alias site owner: %w", err)
-	}
-	if !siteExists {
-		return DomainClaim{}, ErrSiteNotFound
-	}
-	result, err := c.db.ExecContext(ctx,
-		"INSERT INTO site_domains(domain,tenant_id,site_id,kind,ownership_state) "+
-			"SELECT ?,?,?, 'alias','pending' WHERE EXISTS(SELECT 1 FROM sites WHERE tenant_id=? AND site_id=?) "+
-			"ON CONFLICT(domain) DO NOTHING",
-		domain, tenantID, siteID, tenantID, siteID)
+	tx, err := c.db.BeginTx(ctx, nil)
 	if err != nil {
-		return DomainClaim{}, fmt.Errorf("insert site alias domain: %w", err)
+		return DomainClaim{}, fmt.Errorf("begin site alias add: %w", err)
+	}
+	defer tx.Rollback()
+	if err := insertAliasDomain(ctx, tx, tenantID, siteID, domain); err != nil {
+		return DomainClaim{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return DomainClaim{}, fmt.Errorf("commit site alias add: %w", err)
+	}
+	return DomainClaim{Name: domain, Kind: "alias", OwnershipState: "pending"}, nil
+}
+
+type siteWriteTransaction interface {
+	siteExec
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+// The insert takes the SQLite writer lock. Callers roll back the claim if the
+// resulting alias count exceeds the limit.
+func insertAliasDomain(ctx context.Context, tx siteWriteTransaction, tenantID, siteID, domain string) error {
+	result, err := tx.ExecContext(ctx,
+		"INSERT INTO site_domains(domain,tenant_id,site_id,kind,ownership_state) "+
+			"SELECT ?,tenant_id,site_id,'alias','pending' FROM sites WHERE tenant_id=? AND site_id=? "+
+			"ON CONFLICT(domain) DO NOTHING",
+		domain, tenantID, siteID)
+	if err != nil {
+		return fmt.Errorf("insert site alias domain: %w", err)
 	}
 	inserted, err := result.RowsAffected()
 	if err != nil {
-		return DomainClaim{}, fmt.Errorf("read site alias insert result: %w", err)
+		return fmt.Errorf("read site alias insert result: %w", err)
 	}
 	if inserted != 1 {
-		return DomainClaim{}, ErrDomainClaimed
+		var siteExists bool
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sites WHERE tenant_id=? AND site_id=?)", tenantID, siteID).Scan(&siteExists); err != nil {
+			return fmt.Errorf("check alias site owner: %w", err)
+		}
+		if !siteExists {
+			return ErrSiteNotFound
+		}
+		return ErrDomainClaimed
 	}
-	return DomainClaim{Name: domain, Kind: "alias", OwnershipState: "pending"}, nil
+	var aliases int
+	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM site_domains WHERE tenant_id=? AND site_id=? AND kind='alias'", tenantID, siteID).Scan(&aliases); err != nil {
+		return fmt.Errorf("count site aliases: %w", err)
+	}
+	if aliases > MaxAliases {
+		return fmt.Errorf("%w: too many domain aliases", ErrInvalidSpec)
+	}
+	return nil
 }
 
 // Get returns only the requested tenant's site record.

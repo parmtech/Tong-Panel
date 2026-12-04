@@ -4,7 +4,6 @@ package api
 
 import (
 	"context"
-	"crypto/tls"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,8 +11,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/parmtech/tong-panel/internal/auth"
 )
 
 type blockedContextFileRemoval struct {
@@ -106,10 +103,7 @@ func TestFilesDeletePassesCancellationToContextService(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	req := httptest.NewRequest(http.MethodDelete, "https://panel.test/api/v1/files/content?path="+path, nil).WithContext(ctx)
-	req.TLS = &tls.ConnectionState{}
-	req.AddCookie(&http.Cookie{Name: auth.BrowserCookieName, Value: token})
-	req.Header.Set("X-CSRF-Token", csrf)
-	req.Header.Set("Origin", "https://panel.test")
+	req.Header.Set("Authorization", "Bearer "+secret)
 	rec := httptest.NewRecorder()
 	trackedResponse := &trackingResponseWriter{ResponseWriter: rec}
 	done := make(chan struct{})

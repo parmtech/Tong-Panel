@@ -1,5 +1,5 @@
 declare module '*.mjs' {
-    export function mountACMEPreflight(root?: Document): void;
+    export function mountACMEPreflight(root?: Document, onUnavailable?: (message: string) => void): (() => void) | undefined;
     export interface PanelStatusResult {
         state: 'available' | 'unavailable' | 'unknown';
         message: string;

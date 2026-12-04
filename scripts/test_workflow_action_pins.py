@@ -52,6 +52,72 @@ def find_unpinned_references(workflow_root):
     return problems
 
 
+def block_event_paths(text, event):
+    """Extract path filters from a block-style workflow event."""
+    lines = text.splitlines()
+    event_lines = [index for index, line in enumerate(lines) if line == f"  {event}:"]
+    if len(event_lines) != 1:
+        raise AssertionError(f"expected exactly one top-level {event} event")
+
+    event_block = []
+    for line in lines[event_lines[0] + 1:]:
+        if line.strip() and len(line) - len(line.lstrip(" ")) <= 2:
+            break
+        event_block.append(line)
+
+    paths_lines = [index for index, line in enumerate(event_block) if line == "    paths:"]
+    if len(paths_lines) != 1:
+        raise AssertionError(f"expected exactly one {event}.paths block")
+
+    paths = set()
+    for line in event_block[paths_lines[0] + 1:]:
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if line.startswith("      - "):
+            value = line[len("      - "):].strip()
+            if len(value) >= 2 and value[0] in "'\"" and value[-1] == value[0]:
+                value = value[1:-1]
+            if not value:
+                raise AssertionError(f"empty {event}.paths item: {line!r}")
+            paths.add(value)
+        elif len(line) - len(line.lstrip(" ")) == 4:
+            if line[4:].startswith("-"):
+                raise AssertionError(f"misindented {event}.paths item: {line!r}")
+            break
+        else:
+            raise AssertionError(f"malformed {event}.paths item: {line!r}")
+    return paths
+
+
+def inline_event_paths(text, event):
+    """Extract path filters from an inline workflow event paths list."""
+    lines = text.splitlines()
+    event_lines = [index for index, line in enumerate(lines) if line == f"  {event}:"]
+    if len(event_lines) != 1:
+        raise AssertionError(f"expected exactly one top-level {event} event")
+
+    event_block = []
+    for line in lines[event_lines[0] + 1:]:
+        if line.strip() and len(line) - len(line.lstrip(" ")) <= 2:
+            break
+        event_block.append(line)
+
+    paths_lines = [line for line in event_block if line.startswith("    paths:")]
+    if len(paths_lines) != 1:
+        raise AssertionError(f"expected exactly one inline {event}.paths entry")
+    match = re.fullmatch(r"    paths:\s*\[(.*)\]\s*", paths_lines[0])
+    if match is None:
+        raise AssertionError(f"malformed inline {event}.paths entry: {paths_lines[0]!r}")
+
+    paths = set()
+    for item in match.group(1).split(","):
+        item = item.strip()
+        if len(item) < 2 or item[0] not in "'\"" or item[-1] != item[0]:
+            raise AssertionError(f"malformed inline {event}.paths item: {item!r}")
+        paths.add(item[1:-1])
+    return paths
+
+
 class WorkflowActionPinTests(unittest.TestCase):
     def test_requires_full_commit_sha_for_external_references(self):
         sha = "a" * 40
@@ -88,6 +154,64 @@ class WorkflowActionPinTests(unittest.TestCase):
         repo_root = Path(__file__).resolve().parent.parent
         problems = find_unpinned_references(repo_root / ".github" / "workflows")
         self.assertEqual(problems, [], "\n".join(problems))
+
+
+class WorkflowPathFilterTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.repo_root = Path(__file__).resolve().parent.parent
+
+    def test_block_event_paths_rejects_empty_path_items(self):
+        workflow = "\n".join((
+            "on:",
+            "  push:",
+            "    paths:",
+            "      - ",
+            "      - 'go.sum'",
+            "",
+        ))
+        with self.assertRaisesRegex(AssertionError, "empty push.paths item"):
+            block_event_paths(workflow, "push")
+
+    def test_p1_smoke_tracks_embedded_ui_and_sql_migrations(self):
+        workflow = (self.repo_root / ".github/workflows/p1-smoke.yml").read_text(encoding="utf-8")
+        required = {"cmd/tongd/ui/**", "internal/database/migrations/**"}
+        for event in ("push", "pull_request"):
+            with self.subTest(event=event):
+                missing = required - block_event_paths(workflow, event)
+                self.assertFalse(missing, f"{event}.paths omits {sorted(missing)}")
+
+    def test_ui_browser_tracks_files_and_sites_fixture_dependencies(self):
+        workflow = (self.repo_root / ".github/workflows/ui-browser-checks.yml").read_text(encoding="utf-8")
+        required = {"internal/files/**", "internal/sites/**"}
+        for event in ("push", "pull_request"):
+            with self.subTest(event=event):
+                missing = required - inline_event_paths(workflow, event)
+                self.assertFalse(missing, f"{event}.paths omits {sorted(missing)}")
+
+    def test_go_checks_tracks_root_checksum_manifest(self):
+        workflow = (self.repo_root / ".github/workflows/go-checks.yml").read_text(encoding="utf-8")
+        required = {"go.sum"}
+        for event in ("push", "pull_request"):
+            with self.subTest(event=event):
+                missing = required - block_event_paths(workflow, event)
+                self.assertFalse(missing, f"{event}.paths omits {sorted(missing)}")
+
+    def test_ui_checks_tracks_typescript_project_configuration(self):
+        workflow = (self.repo_root / ".github/workflows/ui-checks.yml").read_text(encoding="utf-8")
+        required = {"web/tsconfig.json"}
+        for event in ("push", "pull_request"):
+            with self.subTest(event=event):
+                missing = required - block_event_paths(workflow, event)
+                self.assertFalse(missing, f"{event}.paths omits {sorted(missing)}")
+
+    def test_api_contract_tracks_embedded_database_migrations(self):
+        workflow = (self.repo_root / ".github/workflows/api-contract-checks.yml").read_text(encoding="utf-8")
+        required = {"internal/database/migrations/**"}
+        for event in ("push", "pull_request"):
+            with self.subTest(event=event):
+                missing = required - inline_event_paths(workflow, event)
+                self.assertFalse(missing, f"{event}.paths omits {sorted(missing)}")
 
 
 if __name__ == "__main__":

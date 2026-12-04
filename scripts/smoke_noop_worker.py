@@ -4,7 +4,6 @@
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import json
-import os
 from pathlib import Path
 import secrets
 import socket
@@ -15,6 +14,11 @@ import tempfile
 import time
 from urllib.error import HTTPError, URLError
 from urllib.request import ProxyHandler, Request, build_opener
+
+if __name__ == "__main__" and (sys.flags.isolated or getattr(sys.flags, "safe_path", False)):
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from smoke_environment import child_environment
 
 BASE = "http://127.0.0.1:8090"
 TOKEN = secrets.token_hex(32)
@@ -167,8 +171,8 @@ def main(binary):
     with tempfile.TemporaryDirectory(prefix="tong-noop-worker-") as folder:
         root = Path(folder)
         path = root / "private" / "panel.db"
-        environment = {key: value for key, value in os.environ.items() if not key.startswith("TONG_")}
-        environment.update(TONG_DEV_TOKEN=TOKEN, TONG_DEV_SQLITE_DB=str(path), TONG_DATA_DIR=str(root / "journal"))
+        environment = child_environment(TONG_DEV_TOKEN=TOKEN, TONG_DEV_SQLITE_DB=str(path),
+                                        TONG_DATA_DIR=str(root / "journal"))
         # Invalid opt-in must fail before creating either metadata or a journal.
         canary = "invalid-worker-opt-in-must-not-be-echoed"
         rejected = subprocess.run([binary], env={**environment, "TONG_DEV_RUN_NOOP_WORKER": canary},

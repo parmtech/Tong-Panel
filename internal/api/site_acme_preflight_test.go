@@ -2,8 +2,14 @@ package api
 
 import (
 	"encoding/json"
+	"net/http"
+	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/parmtech/tong-panel/internal/auth"
+	"github.com/parmtech/tong-panel/internal/rbac"
 )
 
 func TestSiteACMEHTTP01PreflightIsReadOnlyAndTenantScoped(t *testing.T) {
@@ -65,5 +71,52 @@ func TestSiteACMEHTTP01PreflightIsReadOnlyAndTenantScoped(t *testing.T) {
 	s.SiteCatalog = nil
 	if got := call(s.Handler(), "GET", route, sqlAuditorToken, "", ""); got.Code != 503 {
 		t.Fatalf("missing backend: %d", got.Code)
+	}
+}
+
+func TestSiteACMEHTTP01PreflightScopesSharedSiteIDToCookieTenant(t *testing.T) {
+	s, lookup, db := setupSiteAPI(t)
+	sessions, err := auth.NewSQLiteSessionStore(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Sessions = sessions
+	h := s.Handler()
+	const siteID = "shared-site"
+	tenants := []struct{ tenantID, userID, setupToken, domain string }{
+		{"tenant-a", "u1", secret, "alpha.example.test"},
+		{"tenant-b", "u3", sqlOtherToken, "bravo.example.test"},
+	}
+	for _, tenant := range tenants {
+		if got := createTestSite(t, h, tenant.setupToken, siteID, tenant.domain); got.Code != http.StatusCreated {
+			t.Fatalf("create site for %s: %d %s", tenant.tenantID, got.Code, got.Body.String())
+		}
+		verifySiteDomainViaAPI(t, h, lookup, tenant.setupToken, siteID, tenant.domain)
+		verifySiteDomainViaAPI(t, h, lookup, tenant.setupToken, siteID, "www."+tenant.domain)
+	}
+
+	for _, tenant := range tenants {
+		t.Run(tenant.tenantID, func(t *testing.T) {
+			principal := rbac.Principal{TenantID: tenant.tenantID, UserID: tenant.userID, Role: rbac.Customer}
+			cookie, _, _, err := sessions.Issue(principal, time.Hour)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := cookieCall(h, http.MethodGet, "/api/v1/sites/"+siteID+"/preflight/acme-http01", cookie, "", "", "")
+			if got.Code != http.StatusOK {
+				t.Fatalf("preflight: %d %s", got.Code, got.Body.String())
+			}
+			var snapshot struct {
+				SiteID  string   `json:"site_id"`
+				Domains []string `json:"domains"`
+			}
+			if err := json.Unmarshal(got.Body.Bytes(), &snapshot); err != nil {
+				t.Fatal(err)
+			}
+			want := []string{tenant.domain, "www." + tenant.domain}
+			if snapshot.SiteID != siteID || !slices.Equal(snapshot.Domains, want) {
+				t.Fatalf("got site %q with domains %q, want %q with %q", snapshot.SiteID, snapshot.Domains, siteID, want)
+			}
+		})
 	}
 }

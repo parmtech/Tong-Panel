@@ -280,6 +280,171 @@ func TestInternalLoginHonorsCancellationDuringWriterWait(t *testing.T) {
 	}
 }
 
+func TestInternalLoginRechecksDisabledIdentityAfterPasswordVerification(t *testing.T) {
+	runInternalLoginMutationDuringVerification(t, func(t *testing.T, db *sql.DB, _ *InternalLoginService) {
+		execSingleLoginRecheckMutation(t, db, "UPDATE identities SET disabled=1 WHERE id='user-a'")
+	})
+}
+
+func TestInternalLoginRechecksMutableSnapshotAfterPasswordVerification(t *testing.T) {
+	tests := []struct {
+		name   string
+		mutate func(t *testing.T, db *sql.DB, service *InternalLoginService)
+	}{
+		{
+			name: "tenant suspension",
+			mutate: func(t *testing.T, db *sql.DB, _ *InternalLoginService) {
+				execSingleLoginRecheckMutation(t, db, "UPDATE tenants SET status='suspended' WHERE id='tenant-a'")
+			},
+		},
+		{
+			name: "membership removal",
+			mutate: func(t *testing.T, db *sql.DB, _ *InternalLoginService) {
+				execSingleLoginRecheckMutation(t, db, "DELETE FROM memberships WHERE tenant_id='tenant-a' AND identity_id='user-a'")
+			},
+		},
+		{
+			name: "role change",
+			mutate: func(t *testing.T, db *sql.DB, _ *InternalLoginService) {
+				execSingleLoginRecheckMutation(t, db, "UPDATE memberships SET role='admin' WHERE tenant_id='tenant-a' AND identity_id='user-a'")
+			},
+		},
+		{
+			name: "MFA enrollment deactivated",
+			mutate: func(t *testing.T, db *sql.DB, _ *InternalLoginService) {
+				execSingleLoginRecheckMutation(t, db, "UPDATE mfa_totp_enrollments SET status='pending',activated_at=NULL WHERE identity_id='user-a'")
+			},
+		},
+		{
+			name: "MFA secret rotated",
+			mutate: func(t *testing.T, db *sql.DB, service *InternalLoginService) {
+				rotatedSecret := bytes.Repeat([]byte{0xA5}, 20)
+				envelope, err := service.box.Seal("user-a", rotatedSecret)
+				if err != nil {
+					t.Fatal(err)
+				}
+				execSingleLoginRecheckMutation(t, db,
+					"UPDATE mfa_totp_enrollments SET secret_envelope=? WHERE identity_id='user-a'", envelope)
+			},
+		},
+		{
+			name: "password verifier changed",
+			mutate: func(t *testing.T, db *sql.DB, _ *InternalLoginService) {
+				replacementPHC, err := HashPassword([]byte("replacement password installed during verification"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				execSingleLoginRecheckMutation(t, db,
+					"UPDATE identities SET password_phc=? WHERE id='user-a'", replacementPHC)
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			runInternalLoginMutationDuringVerification(t, tt.mutate)
+		})
+	}
+}
+
+func execSingleLoginRecheckMutation(t *testing.T, db *sql.DB, query string, args ...any) {
+	t.Helper()
+	result, err := db.Exec(query, args...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed, err := result.RowsAffected()
+	if err != nil || changed != 1 {
+		t.Fatalf("state mutation rows=%d err=%v, want one changed row", changed, err)
+	}
+}
+
+func runInternalLoginMutationDuringVerification(t *testing.T, mutate func(*testing.T, *sql.DB, *InternalLoginService)) {
+	t.Helper()
+	service, db, _, password, clock, seed := setupTrustedLogin(t)
+	code, err := TOTPCode(seed, *clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var beforeReplay int64
+	if err := db.QueryRow("SELECT last_accepted_step FROM totp_replay_state WHERE identity_id='user-a'").Scan(&beforeReplay); err != nil {
+		t.Fatal(err)
+	}
+
+	verificationStarted := make(chan struct{})
+	releaseVerification := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(releaseVerification) }) }
+	correctPasswordReachedVerifier := false
+	service.budget.verify = func(got []byte, _ string) bool {
+		correctPasswordReachedVerifier = bytes.Equal(got, password)
+		close(verificationStarted)
+		<-releaseVerification
+		return correctPasswordReachedVerifier
+	}
+	type loginResult struct {
+		result InternalLoginResult
+		err    error
+	}
+	result := make(chan loginResult, 1)
+	loginStarted := true
+	resultReceived := false
+	defer func() {
+		release()
+		if loginStarted && !resultReceived {
+			select {
+			case <-result:
+			case <-time.After(5 * time.Second):
+				t.Error("login goroutine did not return after verifier release")
+			}
+		}
+	}()
+	go func() {
+		got, loginErr := service.AuthenticateTrusted(context.Background(), "tenant-a", "alice",
+			"192.0.2.91", password, code)
+		result <- loginResult{result: got, err: loginErr}
+	}()
+	select {
+	case <-verificationStarted:
+	case got := <-result:
+		resultReceived = true
+		t.Fatalf("login ended before verifier callback: %v", got.err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("login did not reach the blocked verifier callback")
+	}
+	if !correctPasswordReachedVerifier {
+		t.Fatal("blocked verifier did not receive the correct password")
+	}
+
+	mutate(t, db, service)
+	release()
+	select {
+	case got := <-result:
+		resultReceived = true
+		if !errors.Is(got.err, ErrLoginDenied) || got.result.Token != "" {
+			t.Fatalf("mutated-state in-flight login result=%+v error=%v", got.result, got.err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("login did not finish after verifier release")
+	}
+
+	var sessions, audits int
+	if err := db.QueryRow("SELECT count(*) FROM sessions").Scan(&sessions); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow("SELECT count(*) FROM audit_events WHERE action='auth.login'").Scan(&audits); err != nil {
+		t.Fatal(err)
+	}
+	var afterReplay int64
+	if err := db.QueryRow("SELECT last_accepted_step FROM totp_replay_state WHERE identity_id='user-a'").Scan(&afterReplay); err != nil {
+		t.Fatal(err)
+	}
+	if sessions != 0 || audits != 0 || afterReplay != beforeReplay {
+		t.Fatalf("mutated-state in-flight login changed durable state: sessions=%d loginAudits=%d replayChanged=%t",
+			sessions, audits, afterReplay != beforeReplay)
+	}
+}
+
 func TestInternalLoginRehashesOutdatedPasswordInSuccessfulTransaction(t *testing.T) {
 	service, db, _, password, clock, seed := setupTrustedLogin(t)
 	var currentPHC string
@@ -319,6 +484,118 @@ func TestInternalLoginRehashesOutdatedPasswordInSuccessfulTransaction(t *testing
 	}
 	if sessions != 1 || audits != 1 {
 		t.Fatalf("successful rehash login session/audit counts=%d/%d", sessions, audits)
+	}
+}
+
+func TestInternalLoginDoesNotOverwriteConcurrentPasswordChangeDuringRehash(t *testing.T) {
+	service, db, _, password, clock, seed := setupTrustedLogin(t)
+	var currentPHC string
+	if err := db.QueryRow("SELECT password_phc FROM identities WHERE id='user-a'").Scan(&currentPHC); err != nil {
+		t.Fatal(err)
+	}
+	legacyPHC := strings.Replace(currentPHC, "p=4", "p=2", 1)
+	if legacyPHC == currentPHC {
+		t.Fatal("test verifier did not produce a rehash-eligible profile")
+	}
+	if _, err := db.Exec("UPDATE identities SET password_phc=? WHERE id='user-a'", legacyPHC); err != nil {
+		t.Fatal(err)
+	}
+	newPasswordPHC, err := HashPassword([]byte("replacement password from concurrent reset"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, err := TOTPCode(seed, *clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var beforeReplay int64
+	if err := db.QueryRow("SELECT last_accepted_step FROM totp_replay_state WHERE identity_id='user-a'").Scan(&beforeReplay); err != nil {
+		t.Fatal(err)
+	}
+
+	service.budget.verify = func(got []byte, _ string) bool { return bytes.Equal(got, password) }
+	hashStarted := make(chan struct{})
+	releaseHash := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(releaseHash) }) }
+	rehashPasswordMatches := false
+	service.budget.hash = func(got []byte) (string, error) {
+		rehashPasswordMatches = bytes.Equal(got, password)
+		close(hashStarted)
+		<-releaseHash
+		return currentPHC, nil
+	}
+	type loginResult struct {
+		result InternalLoginResult
+		err    error
+	}
+	result := make(chan loginResult, 1)
+	loginStarted := true
+	resultReceived := false
+	defer func() {
+		release()
+		if loginStarted && !resultReceived {
+			select {
+			case <-result:
+			case <-time.After(5 * time.Second):
+				t.Error("login goroutine did not return after rehash release")
+			}
+		}
+	}()
+	go func() {
+		got, loginErr := service.AuthenticateTrusted(context.Background(), "tenant-a", "alice",
+			"192.0.2.92", password, code)
+		result <- loginResult{result: got, err: loginErr}
+	}()
+	select {
+	case <-hashStarted:
+	case got := <-result:
+		resultReceived = true
+		t.Fatalf("login ended before automatic rehash: %v", got.err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("login did not reach the blocked automatic rehash")
+	}
+	if !rehashPasswordMatches {
+		t.Fatal("automatic rehash did not receive the original password")
+	}
+
+	updated, err := db.Exec("UPDATE identities SET password_phc=? WHERE id='user-a'", newPasswordPHC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed, err := updated.RowsAffected()
+	if err != nil || changed != 1 {
+		t.Fatalf("concurrent password change rows=%d err=%v, want one changed row", changed, err)
+	}
+	release()
+	select {
+	case got := <-result:
+		resultReceived = true
+		if !errors.Is(got.err, ErrLoginDenied) || got.result.Token != "" {
+			t.Fatalf("stale-password login result=%+v error=%v", got.result, got.err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("login did not finish after rehash release")
+	}
+
+	var storedPHC string
+	if err := db.QueryRow("SELECT password_phc FROM identities WHERE id='user-a'").Scan(&storedPHC); err != nil {
+		t.Fatal(err)
+	}
+	var sessions, audits int
+	if err := db.QueryRow("SELECT count(*) FROM sessions").Scan(&sessions); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow("SELECT count(*) FROM audit_events WHERE action='auth.login'").Scan(&audits); err != nil {
+		t.Fatal(err)
+	}
+	var afterReplay int64
+	if err := db.QueryRow("SELECT last_accepted_step FROM totp_replay_state WHERE identity_id='user-a'").Scan(&afterReplay); err != nil {
+		t.Fatal(err)
+	}
+	if storedPHC != newPasswordPHC || sessions != 0 || audits != 0 || afterReplay != beforeReplay {
+		t.Fatalf("stale-password login changed durable state: replacementVerifierPreserved=%t sessions=%d loginAudits=%d replayChanged=%t",
+			storedPHC == newPasswordPHC, sessions, audits, afterReplay != beforeReplay)
 	}
 }
 
@@ -570,6 +847,84 @@ func TestInternalLoginDeniesUnknownWrongPasswordOrUnenrolledMFA(t *testing.T) {
 	}
 }
 
+func TestInternalLoginUsesDummyVerifierForRejectedIdentityStates(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		user     string
+		password string
+		prep     func(*testing.T, *sql.DB)
+	}{
+		{name: "absent user", user: "nobody"},
+		{
+			name: "disabled identity",
+			user: "alice",
+			prep: func(t *testing.T, db *sql.DB) {
+				t.Helper()
+				if _, err := db.Exec("UPDATE identities SET disabled=1 WHERE id='user-a'"); err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
+		{
+			name: "corrupt stored verifier",
+			user: "alice",
+			prep: func(t *testing.T, db *sql.DB) {
+				t.Helper()
+				if _, err := db.Exec("UPDATE identities SET password_phc=? WHERE id='user-a'", "$argon2id$corrupt"); err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
+		{name: "wrong password uses stored verifier", user: "alice", password: "incorrect-password"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			service, db, _, password, clock, seed := setupTrustedLogin(t)
+			var storedPHC string
+			if err := db.QueryRow("SELECT password_phc FROM identities WHERE id='user-a'").Scan(&storedPHC); err != nil {
+				t.Fatal(err)
+			}
+			if tc.prep != nil {
+				tc.prep(t, db)
+			}
+
+			var verified []string
+			service.budget.verify = func(_ []byte, phc string) bool {
+				verified = append(verified, phc)
+				return false
+			}
+			code, err := TOTPCode(seed, *clock)
+			if err != nil {
+				t.Fatal(err)
+			}
+			attemptPassword := password
+			wantPHC := service.dummyPHC
+			if tc.password != "" {
+				attemptPassword = []byte(tc.password)
+				wantPHC = storedPHC
+			}
+			result, err := service.AuthenticateTrusted(context.Background(), "tenant-a", tc.user,
+				"192.0.2.90", attemptPassword, code)
+			if !errors.Is(err, ErrLoginDenied) || result.Token != "" {
+				t.Fatalf("rejected login result=%+v error=%v", result, err)
+			}
+			if len(verified) != 1 || verified[0] != wantPHC {
+				t.Fatalf("verification calls=%q, want exactly one call with dummy=%t", verified, wantPHC == service.dummyPHC)
+			}
+
+			var sessions, audits int
+			if err := db.QueryRow("SELECT count(*) FROM sessions").Scan(&sessions); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.QueryRow("SELECT count(*) FROM audit_events WHERE action='auth.login'").Scan(&audits); err != nil {
+				t.Fatal(err)
+			}
+			if sessions != 0 || audits != 0 {
+				t.Fatalf("rejected login wrote durable state: sessions=%d loginAudits=%d", sessions, audits)
+			}
+		})
+	}
+}
+
 func TestInternalLoginConcurrentOTPOnlyOneWinner(t *testing.T) {
 	service, db, _, password, clock, seed := setupTrustedLogin(t)
 	code, _ := TOTPCode(seed, *clock)
@@ -607,6 +962,11 @@ func TestInternalLoginRejectsMissingDependenciesAndLimitsAttempts(t *testing.T) 
 	}
 	service, db, _, password, clock, seed := setupTrustedLogin(t)
 	code, _ := TOTPCode(seed, *clock)
+	verifyCalls := 0
+	service.budget.verify = func(got []byte, _ string) bool {
+		verifyCalls++
+		return bytes.Equal(got, password)
+	}
 	for i := 0; i < maxAccountAttempts; i++ {
 		_, err := service.AuthenticateTrusted(context.Background(), "tenant-a", "alice",
 			"203.0.113.40", []byte("wrong password"), code)
@@ -614,10 +974,16 @@ func TestInternalLoginRejectsMissingDependenciesAndLimitsAttempts(t *testing.T) 
 			t.Fatalf("incorrect password attempt did not deny: %v", err)
 		}
 	}
+	if verifyCalls != maxAccountAttempts {
+		t.Fatalf("admitted attempts invoked verifier %d times, want %d", verifyCalls, maxAccountAttempts)
+	}
 	_, err := service.AuthenticateTrusted(context.Background(), "tenant-a", "alice",
 		"203.0.113.40", password, code)
 	if !errors.Is(err, ErrLoginDenied) {
 		t.Fatal("login bypassed persistent account attempt budget")
+	}
+	if verifyCalls != maxAccountAttempts {
+		t.Fatalf("over-limit login invoked verifier: calls=%d want=%d", verifyCalls, maxAccountAttempts)
 	}
 	var sessionsCount int
 	if err := db.QueryRow("SELECT count(*) FROM sessions").Scan(&sessionsCount); err != nil || sessionsCount != 0 {

@@ -41,6 +41,109 @@ def _is_test_file(path: Path) -> bool:
     )
 
 
+def _mask_javascript_comments_and_strings(source: str) -> str:
+    """Blank comments and quoted strings while preserving offsets and line breaks.
+
+    This is deliberately a small source-text helper, not a JavaScript parser.
+    It prevents obvious comment/string text from looking like a declaration.
+    """
+    masked = list(source)
+    index = 0
+    while index < len(source):
+        if source.startswith("//", index):
+            end = source.find("\n", index + 2)
+            end = len(source) if end < 0 else end
+            for position in range(index, end):
+                if masked[position] not in "\r\n":
+                    masked[position] = " "
+            index = end
+            continue
+        if source.startswith("/*", index):
+            close = source.find("*/", index + 2)
+            end = len(source) if close < 0 else close + 2
+            for position in range(index, end):
+                if masked[position] not in "\r\n":
+                    masked[position] = " "
+            index = end
+            continue
+        if source[index] in ("'", '"', "`"):
+            quote = source[index]
+            end = index + 1
+            while end < len(source):
+                if source[end] == "\\":
+                    end += 2
+                    continue
+                if source[end] == quote:
+                    end += 1
+                    break
+                end += 1
+            end = min(end, len(source))
+            for position in range(index, end):
+                if masked[position] not in "\r\n":
+                    masked[position] = " "
+            index = end
+            continue
+        index += 1
+    return "".join(masked)
+
+
+def _skip_javascript_space_and_comments(source: str, index: int) -> int:
+    """Skip whitespace and comments immediately following a source token."""
+    while index < len(source):
+        if source[index].isspace():
+            index += 1
+            continue
+        if source.startswith("//", index):
+            end = source.find("\n", index + 2)
+            if end < 0:
+                return len(source)
+            index = end + 1
+            continue
+        if source.startswith("/*", index):
+            close = source.find("*/", index + 2)
+            if close < 0:
+                return len(source)
+            index = close + 2
+            continue
+        break
+    return index
+
+
+def _javascript_test_call_exists(source: str, symbol: str, code: str) -> bool:
+    """Recognize a bare test call only at line start after horizontal indentation.
+
+    Real declarations in the repository's `.spec.mjs` files use this form. The
+    structural-only scan deliberately ignores calls embedded in larger expressions.
+    """
+    call = re.compile(r"(?m)^[ \t]*test[ \t]*\(")
+    for match in call.finditer(code):
+        index = _skip_javascript_space_and_comments(source, match.end())
+        if index >= len(source) or source[index] not in ("'", '"'):
+            continue
+        quote = source[index]
+        end = index + 1
+        escaped = False
+        while end < len(source):
+            character = source[end]
+            if character == "\\":
+                escaped = True
+                end += 2
+                continue
+            if character == quote:
+                break
+            if character in "\r\n":
+                break
+            end += 1
+        if end >= len(source) or source[end] != quote or escaped:
+            continue
+        if source[index + 1:end] != symbol:
+            continue
+        after_label = _skip_javascript_space_and_comments(source, end + 1)
+        if after_label < len(source) and source[after_label] in ",)":
+            return True
+    return False
+
+
 def _resolve_local_link(root: Path, document: Path, raw_target: str) -> Path | None:
     try:
         parsed = urlsplit(raw_target.strip())
@@ -78,11 +181,14 @@ def _definition_exists(path: Path, symbol: str) -> bool:
     elif suffix == ".py":
         pattern = rf"(?m)^\s*def\s+{escaped}\s*\("
     elif suffix in {".js", ".mjs", ".ts", ".tsx"}:
+        code = _mask_javascript_comments_and_strings(source)
         pattern = (
             rf"^\s*(?:(?:export\s+)?(?:async\s+)?function\s+{escaped}\s*\(|"
-            rf"(?:export\s+)?(?:const|let|var)\s+{escaped}\s*=)|"
-            rf"\btest\s*\(\s*['\"]{escaped}['\"]"
+            rf"(?:export\s+)?(?:const|let|var)\s+{escaped}\s*=)"
         )
+        if re.search(pattern, code, re.MULTILINE):
+            return True
+        return _javascript_test_call_exists(source, symbol, code)
     elif suffix == ".sh":
         pattern = rf"(?m)^\s*(?:function\s+)?{escaped}\s*(?:\(\s*\))"
     else:

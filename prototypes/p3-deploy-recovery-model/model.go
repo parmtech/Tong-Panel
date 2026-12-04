@@ -75,7 +75,7 @@ func (m *Model) MarkHealthy() error {
 }
 
 func (m *Model) RequestSwitch() error {
-	if m.State != StateHealthy || !m.HealthPassed || !m.ArtifactRecorded {
+	if m.State != StateHealthy || !m.CandidateVerified || !m.CandidateStarted || !m.HealthPassed || !m.ArtifactRecorded {
 		return ErrInvalidTransition
 	}
 	m.State = StateSwitching
@@ -93,7 +93,7 @@ func (m *Model) ApplySwitch() error {
 }
 
 func (m *Model) RequestRollback(priorAvailable, priorVerified bool) error {
-	if m.State != StateActive || !priorAvailable || !priorVerified {
+	if m.State != StateActive || m.PriorDigest == "" || !priorAvailable || !priorVerified {
 		return ErrInvalidTransition
 	}
 	m.State = StateRollingBack
@@ -103,7 +103,7 @@ func (m *Model) RequestRollback(priorAvailable, priorVerified bool) error {
 
 // ApplyRollback models an external effect, separated from its observation.
 func (m *Model) ApplyRollback(priorAvailable, priorVerified bool) error {
-	if m.State != StateRollingBack || !priorAvailable || !priorVerified {
+	if m.State != StateRollingBack || m.PriorDigest == "" || !priorAvailable || !priorVerified {
 		return ErrInvalidTransition
 	}
 	m.ActualRoute = m.PriorDigest
@@ -114,10 +114,20 @@ func (m *Model) ApplyRollback(priorAvailable, priorVerified bool) error {
 // Unknown or inconsistent observations never become a success outcome.
 func (m *Model) Recover(observedRoute string) {
 	m.ObservedRoute = observedRoute
+	if observedRoute == "" {
+		m.markUncertain()
+		return
+	}
+	ambiguousRoute := observedRoute == m.PriorDigest && observedRoute == m.CandidateDigest
+	if ambiguousRoute && (m.State == StateSwitching || m.State == StateRollingBack) {
+		m.markUncertain()
+		return
+	}
+	candidateConfirmed := observedRoute == m.CandidateDigest && m.CandidateVerified && m.ArtifactRecorded && m.CandidateStarted && m.HealthPassed
 	switch m.State {
 	case StateSwitching:
 		switch {
-		case observedRoute == m.CandidateDigest && m.CandidateVerified && m.ArtifactRecorded && m.CandidateStarted && m.HealthPassed:
+		case candidateConfirmed:
 			m.State = StateActive
 			m.Outcome = "promoted"
 		case observedRoute == m.PriorDigest:
@@ -127,22 +137,20 @@ func (m *Model) Recover(observedRoute string) {
 			m.markUncertain()
 		}
 	case StateRollingBack:
-		switch observedRoute {
-		case m.PriorDigest:
+		switch {
+		case observedRoute == m.PriorDigest:
 			m.State = StateRolledBack
 			m.Outcome = "rolled_back"
-		case m.CandidateDigest:
+		case candidateConfirmed:
 			m.State = StateActive
 			m.Outcome = "rollback_not_observed"
 		default:
 			m.markUncertain()
 		}
 	case StateActive:
-		if observedRoute == m.CandidateDigest && m.CandidateVerified && m.ArtifactRecorded && m.CandidateStarted && m.HealthPassed {
-			if m.Outcome != "rollback_not_observed" {
-				m.Outcome = "promoted"
-			}
-		} else {
+		// The candidate route alone cannot distinguish promotion from an
+		// unobserved rollback; preserve only an explicitly recorded history.
+		if !candidateConfirmed || (m.Outcome != "promoted" && m.Outcome != "rollback_not_observed") {
 			m.markUncertain()
 		}
 	case StateRolledBack:

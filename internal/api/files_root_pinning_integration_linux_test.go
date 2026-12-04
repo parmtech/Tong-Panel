@@ -146,7 +146,7 @@ func TestFilesAPIRootRemainsPinnedAfterTenantDirectoryRename(t *testing.T) {
 	}
 	assertSentinelsUnchanged()
 
-	deleted := fileDeleteCall(h, "/api/v1/files/content?path=created-after-rename.txt", tokenA, csrfA)
+	deleted := fileDeleteBearerCall(h, "/api/v1/files/content?path=created-after-rename.txt", secret)
 	if deleted.Code != http.StatusNoContent {
 		t.Fatalf("delete status=%d body=%s", deleted.Code, deleted.Body.String())
 	}

@@ -3,6 +3,7 @@ package recovery
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 )
 
@@ -43,7 +44,10 @@ func NewAdmissionModel() *AdmissionModel {
 }
 
 func (m *AdmissionModel) Admit(request AdmissionRequest) (string, error) {
-	if request.TenantID == "" || request.AppID == "" || request.Key == "" || request.PayloadDigest == "" {
+	if strings.TrimSpace(request.TenantID) == "" ||
+		strings.TrimSpace(request.AppID) == "" ||
+		strings.TrimSpace(request.Key) == "" ||
+		strings.TrimSpace(request.PayloadDigest) == "" {
 		return "", ErrInvalidAdmission
 	}
 	m.mu.Lock()

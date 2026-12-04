@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
+from threading import Lock
 
 
 _GENERIC_DENIAL = "delete reconciliation denied"
@@ -75,6 +76,8 @@ class RetentionDeleteModel:
     def __init__(self) -> None:
         self._intents: dict[str, DeleteIntent] = {}
         self._batch_intents: dict[str, DeleteBatchIntent] = {}
+        # Serialize namespace admission, replay, and observation transitions.
+        self._admission_lock = Lock()
 
     @property
     def intents(self) -> tuple[DeleteIntent, ...]:
@@ -89,21 +92,22 @@ class RetentionDeleteModel:
 
         operation = _require_identifier(operation_id)
         target = _require_artifact(artifact)
-        if operation in self._batch_intents:
-            raise DeleteIntentDenied()
-        existing = self._intents.get(operation)
-        if existing is not None:
-            if existing.artifact != target:
+        with self._admission_lock:
+            if operation in self._batch_intents:
                 raise DeleteIntentDenied()
-            return existing
+            existing = self._intents.get(operation)
+            if existing is not None:
+                if existing.artifact != target:
+                    raise DeleteIntentDenied()
+                return existing
 
-        intent = DeleteIntent(
-            operation_id=operation,
-            artifact=target,
-            state=IntentState.REQUESTED,
-        )
-        self._intents[operation] = intent
-        return intent
+            intent = DeleteIntent(
+                operation_id=operation,
+                artifact=target,
+                state=IntentState.REQUESTED,
+            )
+            self._intents[operation] = intent
+            return intent
 
     def observe(
         self,
@@ -116,30 +120,31 @@ class RetentionDeleteModel:
         operation = _require_identifier(operation_id)
         target = _require_artifact(artifact)
         evidence = _require_observation(observation)
-        intent = self._intents.get(operation)
-        if intent is None or intent.artifact != target or evidence.artifact != target:
-            raise DeleteIntentDenied()
+        with self._admission_lock:
+            intent = self._intents.get(operation)
+            if intent is None or intent.artifact != target or evidence.artifact != target:
+                raise DeleteIntentDenied()
 
-        if intent.state is IntentState.VERIFIED_ABSENT:
+            if intent.state is IntentState.VERIFIED_ABSENT:
+                if evidence.presence is ObservedPresence.VERIFIED_ABSENT:
+                    return intent
+                # A completed intent is terminal; contradictory later observations
+                # cannot reopen it or replace its exact target.
+                raise DeleteIntentDenied()
+
             if evidence.presence is ObservedPresence.VERIFIED_ABSENT:
-                return intent
-            # A completed intent is terminal; contradictory later observations
-            # cannot reopen it or replace its exact target.
-            raise DeleteIntentDenied()
+                state = IntentState.VERIFIED_ABSENT
+            else:
+                state = IntentState.RECONCILIATION_REQUIRED
 
-        if evidence.presence is ObservedPresence.VERIFIED_ABSENT:
-            state = IntentState.VERIFIED_ABSENT
-        else:
-            state = IntentState.RECONCILIATION_REQUIRED
-
-        updated = DeleteIntent(
-            operation_id=intent.operation_id,
-            artifact=intent.artifact,
-            state=state,
-            last_observation=evidence,
-        )
-        self._intents[operation] = updated
-        return updated
+            updated = DeleteIntent(
+                operation_id=intent.operation_id,
+                artifact=intent.artifact,
+                state=state,
+                last_observation=evidence,
+            )
+            self._intents[operation] = updated
+            return updated
 
     def request_delete_batch(
         self,
@@ -150,21 +155,22 @@ class RetentionDeleteModel:
 
         operation = _require_identifier(operation_id)
         targets = _require_artifact_set(artifacts)
-        if operation in self._intents:
-            raise DeleteIntentDenied()
-        existing = self._batch_intents.get(operation)
-        if existing is not None:
-            if existing.artifacts != targets:
+        with self._admission_lock:
+            if operation in self._intents:
                 raise DeleteIntentDenied()
-            return existing
+            existing = self._batch_intents.get(operation)
+            if existing is not None:
+                if existing.artifacts != targets:
+                    raise DeleteIntentDenied()
+                return existing
 
-        intent = DeleteBatchIntent(
-            operation_id=operation,
-            artifacts=targets,
-            state=IntentState.REQUESTED,
-        )
-        self._batch_intents[operation] = intent
-        return intent
+            intent = DeleteBatchIntent(
+                operation_id=operation,
+                artifacts=targets,
+                state=IntentState.REQUESTED,
+            )
+            self._batch_intents[operation] = intent
+            return intent
 
     def observe_batch(
         self,
@@ -175,38 +181,39 @@ class RetentionDeleteModel:
 
         operation = _require_identifier(operation_id)
         evidence = _require_observation_set(observations)
-        intent = self._batch_intents.get(operation)
-        if intent is None:
-            raise DeleteIntentDenied()
+        with self._admission_lock:
+            intent = self._batch_intents.get(operation)
+            if intent is None:
+                raise DeleteIntentDenied()
 
-        expected = set(intent.artifacts)
-        observed = {item.artifact for item in evidence}
-        if observed != expected:
-            raise DeleteIntentDenied()
+            expected = set(intent.artifacts)
+            observed = {item.artifact for item in evidence}
+            if observed != expected:
+                raise DeleteIntentDenied()
 
-        all_absent = all(
-            item.presence is ObservedPresence.VERIFIED_ABSENT for item in evidence
-        )
-        if intent.state is IntentState.VERIFIED_ABSENT:
-            if all_absent:
-                return intent
-            # A completed fixed set is terminal; later contradictions cannot
-            # reopen or retarget it.
-            raise DeleteIntentDenied()
+            all_absent = all(
+                item.presence is ObservedPresence.VERIFIED_ABSENT for item in evidence
+            )
+            if intent.state is IntentState.VERIFIED_ABSENT:
+                if all_absent:
+                    return intent
+                # A completed fixed set is terminal; later contradictions cannot
+                # reopen or retarget it.
+                raise DeleteIntentDenied()
 
-        state = (
-            IntentState.VERIFIED_ABSENT
-            if all_absent
-            else IntentState.RECONCILIATION_REQUIRED
-        )
-        updated = DeleteBatchIntent(
-            operation_id=intent.operation_id,
-            artifacts=intent.artifacts,
-            state=state,
-            last_observations=evidence,
-        )
-        self._batch_intents[operation] = updated
-        return updated
+            state = (
+                IntentState.VERIFIED_ABSENT
+                if all_absent
+                else IntentState.RECONCILIATION_REQUIRED
+            )
+            updated = DeleteBatchIntent(
+                operation_id=intent.operation_id,
+                artifacts=intent.artifacts,
+                state=state,
+                last_observations=evidence,
+            )
+            self._batch_intents[operation] = updated
+            return updated
 
 
 def _require_identifier(value: object) -> str:

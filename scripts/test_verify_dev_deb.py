@@ -1,13 +1,52 @@
-"""Real .deb fixtures: reject hidden install-time hooks, changed bytes and paths."""
+"""Verify developer package structure using tar streams and real .deb fixtures."""
 
+import hashlib
+import io
 import os
 from pathlib import Path
 import shutil
 import subprocess
+import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 
-from verify_dev_deb import UnsafeDeveloperPackage, verify_package
+from verify_dev_deb import UnsafeDeveloperPackage, _archive_files, verify_package
+
+
+class ArchiveRootTests(unittest.TestCase):
+    def verify_roots(self, *roots, exit_code=0):
+        stream = io.BytesIO()
+        payload = b"fixture"
+        with tarfile.open(fileobj=stream, mode="w") as archive:
+            for name in roots:
+                root = tarfile.TarInfo(name)
+                root.type = tarfile.DIRTYPE
+                root.mode = 0o755
+                archive.addfile(root)
+            control = tarfile.TarInfo("control")
+            control.size = len(payload)
+            archive.addfile(control, io.BytesIO(payload))
+        stream.seek(0)
+        expected = {"control": (0o644, (len(payload), hashlib.sha256(payload).digest()))}
+        with patch("verify_dev_deb.subprocess.Popen") as popen:
+            popen.return_value.stdout = stream
+            popen.return_value.wait.return_value = exit_code
+            popen.return_value.poll.return_value = exit_code
+            _archive_files(Path("fixture.deb"), "--ctrl-tarfile", expected)
+
+    def test_root_directory_is_optional(self):
+        for roots in ((), (".",), ("./",)):
+            with self.subTest(roots=roots):
+                self.verify_roots(*roots)
+
+    def test_repeated_root_directory_is_rejected(self):
+        with self.assertRaisesRegex(UnsafeDeveloperPackage, "duplicate archive entry"):
+            self.verify_roots(".", "./")
+
+    def test_nonzero_reader_exit_is_rejected_after_complete_tar_stream(self):
+        with self.assertRaisesRegex(UnsafeDeveloperPackage, "dpkg-deb archive reader failed"):
+            self.verify_roots(exit_code=23)
 
 
 @unittest.skipUnless(shutil.which("dpkg-deb") and os.uname().machine == "x86_64", "amd64 dpkg-deb fixture required")

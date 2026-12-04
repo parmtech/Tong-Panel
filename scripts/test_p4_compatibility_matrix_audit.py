@@ -8,13 +8,14 @@ import json
 import os
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from p4_compatibility_matrix_audit import (
     DuplicateJSONKey,
     MAX_MATRIX_BYTES,
+    _local_file,
     _read_matrix,
-    _unique_object,
     audit_matrix,
     main,
     profile_fingerprint,
@@ -49,7 +50,7 @@ class P4CompatibilityMatrixAuditTests(unittest.TestCase):
         self.assertFalse(path.resolve().is_relative_to(self.root.resolve()))
         return path
 
-    def create_outside_symlink(self, link: Path, target: Path):
+    def create_symlink(self, link: Path, target: Path):
         link.parent.mkdir(parents=True, exist_ok=True)
         try:
             link.symlink_to(target)
@@ -58,6 +59,9 @@ class P4CompatibilityMatrixAuditTests(unittest.TestCase):
                 self.skipTest(f"Windows symlink privilege is unavailable: {exc}")
             self.fail(f"could not create required symlink fixture: {exc}")
         self.assertTrue(link.is_symlink())
+
+    def create_outside_symlink(self, link: Path, target: Path):
+        self.create_symlink(link, target)
         self.assertFalse(link.resolve().is_relative_to(self.root.resolve()))
 
     def valid_matrix(self):
@@ -366,6 +370,20 @@ class P4CompatibilityMatrixAuditTests(unittest.TestCase):
         self.matrix["rows"][0]["evidence"].pop()
         self.assert_error("supported_evidence_incomplete:rows[0]")
 
+    def test_duplicate_passing_case_evidence_is_ambiguous_with_a_distinct_artifact(self):
+        evidence = self.matrix["rows"][0]["evidence"]
+        case_one = next(item for item in evidence if item["case_id"] == "1")
+        second_artifact = "artifacts/case-1-repeat.txt"
+        self.write_file(second_artifact, "second synthetic case 1 result\n")
+        evidence.append({**case_one, "artifact": second_artifact})
+
+        self.assertEqual(
+            ["evidence_case_ambiguous:rows[0].evidence[2]"],
+            audit_matrix(self.matrix, self.root, SYNTHETIC_COMMIT),
+        )
+        evidence.pop()
+        self.assertEqual([], audit_matrix(self.matrix, self.root, SYNTHETIC_COMMIT))
+
     def test_supported_row_rejects_failed_or_stale_row_commit(self):
         self.matrix["rows"][0]["evidence"][0]["result"] = "blocked"
         self.assert_error("supported_evidence_not_passed:rows[0].evidence[0]")
@@ -383,14 +401,149 @@ class P4CompatibilityMatrixAuditTests(unittest.TestCase):
                 self.assert_error("non_supported_marked_available:rows[0]")
 
     def test_duplicate_json_keys_are_rejected(self):
+        path = self.write_file(
+            "duplicate-keys.json",
+            '{"schema_version":2,"schema_version":2}',
+        )
         with self.assertRaises(DuplicateJSONKey):
-            json.loads('{"schema_version":2,"schema_version":2}', object_pairs_hook=_unique_object)
+            _read_matrix(path)
+
+    def test_nonstandard_json_constants_are_rejected_by_reader(self):
+        for constant in ("NaN", "Infinity", "-Infinity"):
+            with self.subTest(constant=constant):
+                path = self.write_file("nonstandard-constant.json", f'{{"value":{constant}}}')
+                with self.assertRaisesRegex(ValueError, "non-standard JSON constant"):
+                    _read_matrix(path)
+
+    def test_cli_rejects_nonstandard_json_constants_without_approval(self):
+        for constant in ("NaN", "Infinity", "-Infinity"):
+            with self.subTest(constant=constant):
+                matrix_path = self.write_file(
+                    "nonstandard-matrix.json",
+                    '{"schema_version":2,"candidate_commit":"'
+                    + SYNTHETIC_COMMIT
+                    + '","profiles":[],"rows":[],"extra":'
+                    + constant
+                    + "}",
+                )
+                output = io.StringIO()
+                with contextlib.redirect_stdout(output):
+                    exit_code = main(
+                        [
+                            matrix_path.name,
+                            "--root",
+                            str(self.root),
+                            "--expected-source-commit",
+                            SYNTHETIC_COMMIT,
+                        ]
+                    )
+                self.assertEqual(1, exit_code)
+                result = json.loads(output.getvalue())
+                self.assertFalse(result["structurally_valid"])
+                self.assertFalse(result["product_support_approval"])
+                self.assertEqual(["matrix_unreadable:ValueError"], result["errors"])
+
+    def test_cli_reads_checked_target_after_original_matrix_symlink_is_retargeted(self):
+        # The validated target and its parent stay stable; only the caller's
+        # original symlink changes. This does not test hostile parent replacement.
+        matrix_path = self.write_file("synthetic-matrix.json", json.dumps(self.matrix))
+        link = self.root / "matrix-link.json"
+        self.create_symlink(link, matrix_path)
+        outside = self.make_outside_file()
+        checked = False
+
+        def retarget_after_check(root, reference, location, errors):
+            nonlocal checked
+            resolved = _local_file(root, reference, location, errors)
+            if location == "matrix":
+                checked = True
+                self.assertEqual(matrix_path.resolve(), resolved)
+                link.unlink()
+                self.create_outside_symlink(link, outside)
+            return resolved
+
+        output = io.StringIO()
+        with mock.patch("p4_compatibility_matrix_audit._local_file", side_effect=retarget_after_check):
+            with contextlib.redirect_stdout(output):
+                exit_code = main([
+                    link.name, "--root", str(self.root),
+                    "--expected-source-commit", SYNTHETIC_COMMIT,
+                ])
+        self.assertTrue(checked)
+        self.assertEqual(0, exit_code)
+        result = json.loads(output.getvalue())
+        self.assertTrue(result["structurally_valid"])
+        self.assertFalse(result["product_support_approval"])
+        self.assertEqual([], result["errors"])
+
+    def test_cli_reports_root_resolution_failures_without_approval(self):
+        for failure in (OSError("unavailable root"), RuntimeError("symlink loop"), ValueError("invalid root")):
+            with self.subTest(failure=type(failure).__name__):
+                output = io.StringIO()
+                with mock.patch.object(Path, "resolve", side_effect=failure):
+                    with contextlib.redirect_stdout(output):
+                        exit_code = main([
+                            "matrix.json", "--root", str(self.root),
+                            "--expected-source-commit", SYNTHETIC_COMMIT,
+                        ])
+                self.assertEqual(1, exit_code)
+                result = json.loads(output.getvalue())
+                self.assertFalse(result["structurally_valid"])
+                self.assertFalse(result["product_support_approval"])
+                self.assertEqual([f"matrix_unreadable:{type(failure).__name__}"], result["errors"])
+
+    def test_cli_rejects_invalid_utf8_without_approval(self):
+        matrix_path = self.root / "invalid-utf8-matrix.json"
+        matrix_path.write_bytes(b'{"schema_version":2,"invalid":"\xff"}')
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            exit_code = main(
+                [
+                    matrix_path.name,
+                    "--root",
+                    str(self.root),
+                    "--expected-source-commit",
+                    SYNTHETIC_COMMIT,
+                ]
+            )
+        self.assertEqual(1, exit_code)
+        result = json.loads(output.getvalue())
+        self.assertFalse(result["structurally_valid"])
+        self.assertFalse(result["product_support_approval"])
+        self.assertEqual(["matrix_unreadable:UnicodeDecodeError"], result["errors"])
 
     def test_oversized_matrix_is_bounded(self):
         oversized = self.root / "oversized.json"
         oversized.write_bytes(b" " * (MAX_MATRIX_BYTES + 1))
         with self.assertRaisesRegex(ValueError, "size limit"):
             _read_matrix(oversized)
+
+    def test_matrix_at_size_limit_is_accepted(self):
+        at_limit = self.root / "at-limit.json"
+        raw = b"{}" + b" " * (MAX_MATRIX_BYTES - 2)
+        self.assertEqual(MAX_MATRIX_BYTES, len(raw))
+        at_limit.write_bytes(raw)
+        self.assertEqual({}, _read_matrix(at_limit))
+
+    def test_cli_rejects_oversized_matrix_without_approval(self):
+        matrix_path = self.root / "oversized.json"
+        matrix_path.write_bytes(b" " * (MAX_MATRIX_BYTES + 1))
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            exit_code = main(
+                [
+                    matrix_path.name,
+                    "--root",
+                    str(self.root),
+                    "--expected-source-commit",
+                    SYNTHETIC_COMMIT,
+                ]
+            )
+        self.assertEqual(1, exit_code)
+        result = json.loads(output.getvalue())
+        self.assertFalse(result["structurally_valid"])
+        self.assertFalse(result["product_support_approval"])
+        self.assertEqual(["matrix_unreadable:ValueError"], result["errors"])
 
     def test_schema_version_rejects_boolean(self):
         self.matrix["schema_version"] = True

@@ -104,6 +104,53 @@ test('requires JSON and valid UTF-8 and bounds declared and streamed bytes', asy
     assert.deepEqual(await loadMyJobs(async () => new Response(exact, { headers: { 'Content-Type': 'application/json' } })), []);
 });
 
+test('rejects successful Jobs responses with a mismatched byte count and accepts a clean retry', async t => {
+    const job = { ...fixture(), idempotency_key: 'request-café' };
+    const page = { jobs: [job], next_after: '' };
+    for (const [name, load, payload, expected] of [
+        ['list', fetcher => loadMyJobs(fetcher), { jobs: [] }, []],
+        ['page', fetcher => loadMyJobsPage('', fetcher), page, page],
+        ['detail', fetcher => loadMyJob(job.id, fetcher), job, job],
+    ]) {
+        await t.test(name, async () => {
+            const text = JSON.stringify(payload);
+            const size = new TextEncoder().encode(text).byteLength;
+            const reply = (length, encoding) => new Response(text, { headers: {
+                'Content-Type': 'application/json', 'Content-Length': String(length),
+                ...(encoding ? { 'Content-Encoding': encoding } : {}),
+            } });
+            await rejects(load(async () => reply(size + 1)), 'invalid_response');
+            await rejects(load(async () => reply(size - 1, 'Identity')), 'invalid_response');
+            await rejects(load(async () => reply(size - 1, 'Identity,  IDENTITY')), 'invalid_response');
+            assert.deepEqual(await load(async () => reply(size)), expected);
+            assert.deepEqual(await load(async () => reply(size, 'identity, identity')), expected);
+            assert.deepEqual(await load(async () => reply(2, 'gzip')), expected);
+            assert.deepEqual(await load(async () => reply(2, 'identity, gzip')), expected);
+        });
+    }
+});
+
+test('rejects partial Jobs responses before reading a stalled body', async () => {
+    const options = { timeoutMs: 100 };
+    for (const load of [
+        fetcher => loadMyJobs(fetcher, options),
+        fetcher => loadMyJobsPage('', fetcher, options),
+        fetcher => loadMyJob(fixture().id, fetcher, options),
+    ]) {
+        let pulled = false;
+        let canceled = false;
+        const body = new ReadableStream({
+            pull() { pulled = true; return new Promise(() => {}); },
+            cancel() { canceled = true; },
+        }, { highWaterMark: 0 });
+        await rejects(load(async () => new Response(body, {
+            status: 206, headers: { 'Content-Type': 'application/json' },
+        })), 'invalid_response');
+        assert.equal(pulled, false);
+        assert.equal(canceled, true);
+    }
+});
+
 test('access failure status overrides malformed bodies and cancels their streams', async () => {
     for (const [status, expected, content] of [[401, 'session_required', '<html>private-canary</html>'], [403, 'forbidden', '']]) {
         let canceled = false;
@@ -125,4 +172,17 @@ test('bounds fetch and stream waits and supports caller cancellation', async () 
     await rejects(pending, 'aborted');
     await rejects(loadMyJobs(() => { assert.fail('already canceled request issued'); }, { signal: controller.signal }), 'aborted');
     for (const timeoutMs of [0, -1, NaN, Infinity, 30001]) await rejects(loadMyJobs(() => { assert.fail('invalid timeout request issued'); }, { timeoutMs }), 'unavailable');
+});
+
+
+test('detail 404 is authoritative before reading empty, plain text or malformed JSON bodies', async () => {
+    for (const [body, mediaType] of [['', null], ['private-canary', 'text/plain'], ['{private-canary', 'application/json']]) {
+        await rejects(loadMyJob(fixture().id, async () => new Response(body, { status: 404, headers: mediaType ? { 'Content-Type': mediaType } : {} })), 'not_found');
+    }
+    let pulls = 0, cancelled = false;
+    const body = new ReadableStream({ pull() { pulls++; }, cancel() { cancelled = true; } }, { highWaterMark: 0 });
+    await rejects(loadMyJob(fixture().id, async () => new Response(body, { status: 404, headers: { 'Content-Type': 'application/json' } })), 'not_found');
+    assert.equal(pulls, 0);
+    assert.equal(cancelled, true);
+    await rejects(loadMyJobsPage('', async () => new Response('private-canary', { status: 404, headers: { 'Content-Type': 'text/plain' } })), 'invalid_response');
 });

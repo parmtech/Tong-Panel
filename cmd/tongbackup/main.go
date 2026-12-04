@@ -14,6 +14,8 @@ import (
 	"github.com/parmtech/tong-panel/internal/backups"
 )
 
+var errUnknownOperation = errors.New("operation must be encrypt, decrypt, rotate, verify, verify-site, export-site, restore-site-lab, or inspect-restore-lab")
+
 func main() {
 	if err := run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr); err != nil {
 		fmt.Fprintln(os.Stderr, "tongbackup:", err)
@@ -26,42 +28,50 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		return errors.New("usage: tongbackup encrypt|decrypt|rotate|verify|verify-site|export-site|restore-site-lab|inspect-restore-lab with the required flags")
 	}
 	operation := args[0]
-	if operation == "export-site" {
+	switch operation {
+	case "export-site":
 		return runExportSite(args[1:])
-	}
-	if operation == "restore-site-lab" {
+	case "restore-site-lab":
 		return runRestoreSiteLab(args[1:], stdin)
-	}
-	if operation == "inspect-restore-lab" {
+	case "inspect-restore-lab":
 		return runInspectRestoreLab(args[1:], stdout)
-	}
-	if (operation == "verify" || operation == "verify-site") && !validVerifyFlags(args[1:]) {
-		return errors.New("verify and verify-site require exactly one tenant and key-file flag")
+	case "verify", "verify-site":
+		if !validVerifyFlags(args[1:]) {
+			return errors.New("verify and verify-site require exactly one tenant and key-file flag")
+		}
+	case "encrypt", "decrypt", "rotate":
+	default:
+		return errUnknownOperation
 	}
 	flags := flag.NewFlagSet("tongbackup "+operation, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	tenantID := flags.String("tenant", "", "tenant identifier to bind into the backup envelope")
 	outputPath := flags.String("output", "", "new output path; existing paths are never overwritten")
 	keyPath := flags.String("key-file", "", "externally managed 32-byte wrapping-key file")
-	oldKeyPath := flags.String("old-key-file", "", "old wrapping-key file used by rotate")
+	var oldKeyPath *string
+	flags.Func("old-key-file", "old wrapping-key file used by rotate", func(value string) error {
+		oldKeyPath = &value
+		return nil
+	})
 	if err := flags.Parse(args[1:]); err != nil || len(flags.Args()) != 0 {
 		return errors.New("invalid arguments; provide the required flags for the selected operation")
 	}
-	if operation == "verify" || operation == "verify-site" {
-		invalidFlag := false
-		flags.Visit(func(f *flag.Flag) {
-			if f.Name == "output" || f.Name == "old-key-file" {
-				invalidFlag = true
-			}
-		})
-		if invalidFlag {
-			return errors.New("output and old-key-file are not valid for verification")
-		}
-		if strings.TrimSpace(*tenantID) == "" || *keyPath == "" {
-			return errors.New("tenant and key-file are required")
-		}
-	} else if strings.TrimSpace(*tenantID) == "" || *outputPath == "" || *keyPath == "" {
+	if operation != "verify" && operation != "verify-site" && (*outputPath == "" || *keyPath == "") {
 		return errors.New("tenant, output and key-file are required")
+	}
+	if operation == "rotate" && (oldKeyPath == nil || *oldKeyPath == "") {
+		return errors.New("old-key-file is required for rotate")
+	}
+	if operation != "rotate" && oldKeyPath != nil {
+		return errors.New("old-key-file is only valid for rotate")
+	}
+	if err := backups.ValidateTenantID(*tenantID); err != nil {
+		return err
+	}
+	if operation == "encrypt" || operation == "decrypt" || operation == "rotate" {
+		if err := backups.ValidateOutputPath(*outputPath); err != nil {
+			return err
+		}
 	}
 	newKey, err := readWrappingKey(*keyPath)
 	if err != nil {
@@ -75,19 +85,10 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	case "verify":
 		return backups.Verify(stdin, *tenantID, newKey, backups.Options{})
 	case "encrypt":
-		if *oldKeyPath != "" {
-			return errors.New("old-key-file is only valid for rotate")
-		}
 		return backups.EncryptFile(*outputPath, stdin, *tenantID, newKey, backups.Options{})
 	case "decrypt":
-		if *oldKeyPath != "" {
-			return errors.New("old-key-file is only valid for rotate")
-		}
 		return backups.DecryptFile(*outputPath, stdin, *tenantID, newKey, backups.Options{})
 	case "rotate":
-		if *oldKeyPath == "" {
-			return errors.New("old-key-file is required for rotate")
-		}
 		oldKey, err := readWrappingKey(*oldKeyPath)
 		if err != nil {
 			return err
@@ -95,12 +96,12 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		defer wipeKey(oldKey)
 		return backups.RotateWrappingKeyFile(*outputPath, stdin, *tenantID, oldKey, newKey, backups.Options{})
 	default:
-		return errors.New("operation must be encrypt, decrypt, rotate, verify, verify-site, export-site, or restore-site-lab")
+		return errUnknownOperation
 	}
 }
 
-// Verify accepts only one tenant and one key file; reject duplicates and all
-// other flags before reading the key or backup stream.
+// validVerifyFlags requires one tenant flag and one nonempty key-file flag.
+// The envelope validator checks the tenant value after flag parsing.
 func validVerifyFlags(args []string) bool {
 	seen := map[string]bool{}
 	for i := 0; i < len(args); i++ {
@@ -122,7 +123,7 @@ func validVerifyFlags(args []string) bool {
 			}
 			value = args[i]
 		}
-		if value == "" {
+		if name == "key-file" && value == "" {
 			return false
 		}
 	}

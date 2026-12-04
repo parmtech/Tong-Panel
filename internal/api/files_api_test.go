@@ -213,8 +213,31 @@ func fileDeleteCall(h http.Handler, path, token, csrf string) *httptest.Response
 	return rec
 }
 
+func fileDeleteBearerCall(h http.Handler, path, token string) *httptest.ResponseRecorder {
+	return call(h, http.MethodDelete, path, token, "", "")
+}
+
+type deleteCountingFileService struct {
+	TenantFileService
+	removeCalls int
+}
+
+func (f *deleteCountingFileService) RemoveForTenant(tenantID, relative string) (int64, error) {
+	f.removeCalls++
+	return f.TenantFileService.RemoveForTenant(tenantID, relative)
+}
+
+type deleteCountingMutationBarrier struct {
+	acquireCalls int
+}
+
+func (b *deleteCountingMutationBarrier) Acquire(context.Context, string, bool) (func(), error) {
+	b.acquireCalls++
+	return func() {}, nil
+}
+
 func TestFilesDeleteIsTenantScopedAndReleasesUsedQuota(t *testing.T) {
-	s, sessions, _, tokenA, csrfA := setupCookieAPI(t)
+	s, _, _, tokenA, csrfA := setupCookieAPI(t)
 	rootA, rootB := attachTestTenantFiles(t, s)
 	quota := newTestFileQuota(16)
 	s.FileQuota = quota
@@ -222,14 +245,10 @@ func TestFilesDeleteIsTenantScopedAndReleasesUsedQuota(t *testing.T) {
 	if rec := fileWriteCall(h, "/api/v1/files/content?path=delete-me.txt", tokenA, csrfA, "data"); rec.Code != http.StatusCreated {
 		t.Fatalf("seed write status=%d body=%s", rec.Code, rec.Body.String())
 	}
-	tokenB, csrfB, _, err := sessions.Issue(rbac.Principal{UserID: "u3", TenantID: "tenant-b", Role: rbac.Customer}, time.Hour)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if rec := fileDeleteCall(h, "/api/v1/files/content?path=delete-me.txt", tokenB, csrfB); rec.Code != http.StatusNotFound {
+	if rec := fileDeleteBearerCall(h, "/api/v1/files/content?path=delete-me.txt", sqlOtherToken); rec.Code != http.StatusNotFound {
 		t.Fatalf("cross-tenant delete status=%d body=%s", rec.Code, rec.Body.String())
 	}
-	if rec := fileDeleteCall(h, "/api/v1/files/content?path=delete-me.txt", tokenA, csrfA); rec.Code != http.StatusNoContent {
+	if rec := fileDeleteBearerCall(h, "/api/v1/files/content?path=delete-me.txt", secret); rec.Code != http.StatusNoContent {
 		t.Fatalf("delete status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	if _, err := os.Stat(filepath.Join(rootA, "delete-me.txt")); !os.IsNotExist(err) {
@@ -241,7 +260,7 @@ func TestFilesDeleteIsTenantScopedAndReleasesUsedQuota(t *testing.T) {
 	if used, reserved := quota.snapshot("tenant-a"); used != 0 || reserved != 0 {
 		t.Fatalf("quota after delete used=%d reserved=%d", used, reserved)
 	}
-	if rec := fileDeleteCall(h, "/api/v1/files/content?path=delete-me.txt", tokenA, csrfA); rec.Code != http.StatusNotFound {
+	if rec := fileDeleteBearerCall(h, "/api/v1/files/content?path=delete-me.txt", secret); rec.Code != http.StatusNotFound {
 		t.Fatalf("duplicate delete status=%d", rec.Code)
 	}
 }
@@ -265,6 +284,49 @@ func TestFilesDeleteRequiresWriterAndRejectsInvalidPathAndCSRF(t *testing.T) {
 	}
 	if rec := fileDeleteCall(h, "/api/v1/files/content?path=private.txt", auditor, auditorCSRF); rec.Code != http.StatusForbidden {
 		t.Fatalf("auditor delete status=%d", rec.Code)
+	}
+}
+
+func TestFilesDeleteRejectsCookieSessionBeforeMutation(t *testing.T) {
+	s, _, _, token, csrf := setupCookieAPI(t)
+	root, _ := attachTestTenantFiles(t, s)
+	quota := &recordingRemoveQuota{testFileQuota: newTestFileQuota(32)}
+	s.FileQuota = quota
+	const path, content = "cookie-delete-guard.txt", "retain this file"
+	if rec := fileWriteCall(s.Handler(), "/api/v1/files/content?path="+path, token, csrf, content); rec.Code != http.StatusCreated {
+		t.Fatalf("seed write status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	usedBefore, reservedBefore := quota.snapshot("tenant-a")
+	if usedBefore != int64(len(content)) || reservedBefore != 0 {
+		t.Fatalf("seed quota used=%d reserved=%d", usedBefore, reservedBefore)
+	}
+
+	removal := &deleteCountingFileService{TenantFileService: s.Files}
+	barrier := &deleteCountingMutationBarrier{}
+	s.Files = removal
+	s.FileMutationBarrier = barrier
+	rec := fileDeleteCall(s.Handler(), "/api/v1/files/content?path="+path, token, csrf)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("cookie DELETE status=%d body=%s, want 403", rec.Code, rec.Body.String())
+	}
+	var response failure
+	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil || response.Error.Code != "forbidden" {
+		t.Fatalf("cookie DELETE error=%s code=%q err=%v, want forbidden", rec.Body.String(), response.Error.Code, err)
+	}
+	if barrier.acquireCalls != 0 {
+		t.Fatalf("cookie DELETE acquired mutation barrier %d times", barrier.acquireCalls)
+	}
+	if removal.removeCalls != 0 {
+		t.Fatalf("cookie DELETE invoked file removal %d times", removal.removeCalls)
+	}
+	if data, err := os.ReadFile(filepath.Join(root, path)); err != nil || string(data) != content {
+		t.Fatalf("cookie DELETE changed file: content=%q err=%v", data, err)
+	}
+	if quota.removeCalls != 0 {
+		t.Fatalf("cookie DELETE finalized quota removal %d times", quota.removeCalls)
+	}
+	if usedAfter, reservedAfter := quota.snapshot("tenant-a"); usedAfter != usedBefore || reservedAfter != reservedBefore {
+		t.Fatalf("cookie DELETE changed quota from %d/%d to %d/%d", usedBefore, reservedBefore, usedAfter, reservedAfter)
 	}
 }
 
@@ -492,10 +554,7 @@ func TestFilesMutationStopsWhenRequestIsCanceledAtBarrierRelease(t *testing.T) {
 	deleteCtx, cancelDelete := context.WithCancel(context.Background())
 	s.FileMutationBarrier = cancelOnAcquireBarrier{cancel: cancelDelete}
 	deleteReq := httptest.NewRequest(http.MethodDelete, "https://panel.test/api/v1/files/content?path=private.txt", nil).WithContext(deleteCtx)
-	deleteReq.TLS = &tls.ConnectionState{}
-	deleteReq.AddCookie(&http.Cookie{Name: auth.BrowserCookieName, Value: token})
-	deleteReq.Header.Set("X-CSRF-Token", csrf)
-	deleteReq.Header.Set("Origin", "https://panel.test")
+	deleteReq.Header.Set("Authorization", "Bearer "+secret)
 	deleteRec := httptest.NewRecorder()
 	s.Handler().ServeHTTP(deleteRec, deleteReq)
 	if deleteRec.Body.Len() != 0 {

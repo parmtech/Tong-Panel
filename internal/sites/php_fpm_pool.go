@@ -21,6 +21,15 @@ func validateHostingPaths(paths HostingPaths) error {
 	return nil
 }
 
+func phpSocketPath(site SiteRecord, paths HostingPaths) (string, error) {
+	socket := path.Join(paths.PHPSocketRoot, site.TenantID, site.SiteID+".sock")
+	// Linux sun_path holds 108 bytes, including the pathname's NUL terminator.
+	if len(socket) > 107 {
+		return "", ErrInvalidHostingPaths
+	}
+	return socket, nil
+}
+
 // RenderPHPFPMPool returns deterministic per-site PHP-FPM pool configuration
 // for a verified site. It renders text only and never creates users, directories,
 // sockets, or service configuration on the host.
@@ -35,7 +44,10 @@ func RenderPHPFPMPool(site SiteRecord, paths HostingPaths) (string, error) {
 	identity := phpFPMIdentity(site)
 	root := path.Join(paths.TenantRoot, "tenants", site.TenantID, site.DocumentRoot)
 	runtime := path.Join(paths.TenantRoot, "tenants", site.TenantID, "run", site.SiteID)
-	socket := path.Join(paths.PHPSocketRoot, site.TenantID, site.SiteID+".sock")
+	socket, err := phpSocketPath(site, paths)
+	if err != nil {
+		return "", err
+	}
 
 	var b strings.Builder
 	fmt.Fprintf(&b, "[%s]\n", identity)

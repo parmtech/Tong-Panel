@@ -6,6 +6,7 @@ implement a scheduler, job queue, persistence, authorization, or backup work.
 
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass
 
 
@@ -50,16 +51,19 @@ class ScheduleRunModel:
         self._schedules_by_ref: dict[str, ScheduleRegistration] = {}
         self._schedule_keys: set[tuple[str, str]] = set()
         self._runs_by_key: dict[tuple[str, str, str], RunRecord] = {}
+        self._lock = threading.Lock()
         self._next_schedule_number = 1
         self._next_run_number = 1
 
     @property
     def schedules(self) -> tuple[ScheduleRegistration, ...]:
-        return tuple(self._schedules_by_ref.values())
+        with self._lock:
+            return tuple(self._schedules_by_ref.values())
 
     @property
     def runs(self) -> tuple[RunRecord, ...]:
-        return tuple(self._runs_by_key.values())
+        with self._lock:
+            return tuple(self._runs_by_key.values())
 
     def register_schedule(
         self, tenant_id: object, schedule_id: object, revision: object
@@ -70,15 +74,16 @@ class ScheduleRunModel:
         schedule = _require_identifier(schedule_id)
         version = _require_identifier(revision)
         schedule_key = (tenant, schedule)
-        if schedule_key in self._schedule_keys:
-            raise ScheduleRunDenied()
+        with self._lock:
+            if schedule_key in self._schedule_keys:
+                raise ScheduleRunDenied()
 
-        schedule_ref = f"schedule-{self._next_schedule_number:06d}"
-        registration = ScheduleRegistration(schedule_ref, tenant, schedule, version)
-        self._schedules_by_ref[schedule_ref] = registration
-        self._schedule_keys.add(schedule_key)
-        self._next_schedule_number += 1
-        return registration
+            schedule_ref = f"schedule-{self._next_schedule_number:06d}"
+            registration = ScheduleRegistration(schedule_ref, tenant, schedule, version)
+            self._schedules_by_ref[schedule_ref] = registration
+            self._schedule_keys.add(schedule_key)
+            self._next_schedule_number += 1
+            return registration
 
     def deliver(
         self,
@@ -103,36 +108,37 @@ class ScheduleRunModel:
 
         reference = _require_identifier(schedule_ref)
         occurrence = _require_identifier(occurrence_token)
-        registration = self._schedules_by_ref.get(reference)
-        if registration is None:
-            raise ScheduleRunDenied()
-
-        if snapshot_revision is _UNSET:
-            revision = registration.revision
-        else:
-            revision = _require_identifier(snapshot_revision)
-
-        logical_key = (registration.tenant_id, registration.schedule_id, occurrence)
-        existing = self._runs_by_key.get(logical_key)
-        if existing is not None:
-            if existing.revision != revision:
+        with self._lock:
+            registration = self._schedules_by_ref.get(reference)
+            if registration is None:
                 raise ScheduleRunDenied()
-            return existing
 
-        if revision != registration.revision:
-            raise ScheduleRunDenied()
+            if snapshot_revision is _UNSET:
+                revision = registration.revision
+            else:
+                revision = _require_identifier(snapshot_revision)
 
-        run_id = f"run-{self._next_run_number:06d}"
-        record = RunRecord(
-            run_id=run_id,
-            tenant_id=registration.tenant_id,
-            schedule_id=registration.schedule_id,
-            occurrence_token=occurrence,
-            revision=revision,
-        )
-        self._runs_by_key[logical_key] = record
-        self._next_run_number += 1
-        return record
+            logical_key = (registration.tenant_id, registration.schedule_id, occurrence)
+            existing = self._runs_by_key.get(logical_key)
+            if existing is not None:
+                if existing.revision != revision:
+                    raise ScheduleRunDenied()
+                return existing
+
+            if revision != registration.revision:
+                raise ScheduleRunDenied()
+
+            run_id = f"run-{self._next_run_number:06d}"
+            record = RunRecord(
+                run_id=run_id,
+                tenant_id=registration.tenant_id,
+                schedule_id=registration.schedule_id,
+                occurrence_token=occurrence,
+                revision=revision,
+            )
+            self._runs_by_key[logical_key] = record
+            self._next_run_number += 1
+            return record
 
 
 def _require_identifier(value: object) -> str:

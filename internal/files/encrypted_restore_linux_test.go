@@ -227,6 +227,57 @@ func TestEncryptedRestoreMultiChunkAuthenticatesBeforeCreatingStage(t *testing.T
 	}
 }
 
+type encryptedRestoreErrorReader struct {
+	err   error
+	calls int
+}
+
+func (r *encryptedRestoreErrorReader) Read([]byte) (int, error) {
+	r.calls++
+	return 0, r.err
+}
+
+func TestEncryptedRestoreReaderFailureDoesNotPublish(t *testing.T) {
+	root, dir := newTestRoot(t)
+	payload := make([]byte, 3*backups.ChunkSize)
+	if _, err := rand.New(rand.NewSource(23)).Read(payload); err != nil {
+		t.Fatal(err)
+	}
+	archive := gzipTarForTest(t, archiveTestEntry{header: tar.Header{Name: "asset.bin", Typeflag: tar.TypeReg}, data: payload})
+	if len(archive) <= 2*backups.ChunkSize {
+		t.Fatalf("fixture compressed to %d bytes; expected multiple records", len(archive))
+	}
+	key := bytes.Repeat([]byte{0x53}, 32)
+	sealed := encryptedFixture(t, archive, "tenant-a", key)
+	prefix := bytes.NewReader(sealed[:len(sealed)/2])
+	if len(sealed)/2 <= backups.ChunkSize+128 {
+		t.Fatalf("encrypted fixture prefix too short to cover a full record: %d", len(sealed)/2)
+	}
+	sentinel := errors.New("injected encrypted backup read failure")
+	injectedFailure := &encryptedRestoreErrorReader{err: sentinel}
+	source := io.MultiReader(prefix, injectedFailure)
+
+	result, err := root.RestoreEncryptedGzipTarNewWithResult(context.Background(), "restored", source, "tenant-a", key, ArchiveLimits{})
+	if !errors.Is(err, backups.ErrInvalidBackup) {
+		t.Fatalf("restore error=%v; want normalized invalid backup error", err)
+	}
+	if result.State != ArchiveNotPublished || result.LogicalBytes != 0 {
+		t.Fatalf("failed restore result=%+v; want not published with zero logical bytes", result)
+	}
+	if injectedFailure.calls == 0 {
+		t.Fatal("injected source failure was not reached")
+	}
+	if prefix.Len() != 0 {
+		t.Fatalf("restore consumed only part of supplied encrypted prefix; %d bytes remain", prefix.Len())
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "restored")); !os.IsNotExist(err) {
+		t.Fatalf("destination exists after source failure: %v", err)
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Fatalf("source failure left destination or staging entries: %#v %v", entries, err)
+	}
+}
+
 type observedRestoreReader struct {
 	data  *bytes.Reader
 	reads int

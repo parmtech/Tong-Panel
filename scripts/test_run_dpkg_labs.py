@@ -1,6 +1,7 @@
 import unittest
 from unittest.mock import MagicMock, patch
 import run_dpkg_labs as guard
+import test_dpkg_crash_recovery_lab as crash_lab
 
 
 class LabGuardTests(unittest.TestCase):
@@ -49,6 +50,20 @@ class LabGuardTests(unittest.TestCase):
             self.assertTrue(guard.run("crash"))
             result.testsRun = 1
             self.assertFalse(guard.run("crash"))
+
+
+class InitialInstallQueryTests(unittest.TestCase):
+    def test_absence_requires_dpkg_query_status_one(self):
+        lab = crash_lab.DpkgCrashRecoveryLab()
+        lab.admindir = "private-dpkg"
+        with patch.object(crash_lab.subprocess, "run") as query:
+            query.return_value.stdout = ""
+            query.return_value.returncode = 1
+            lab.assert_package_absent()
+
+            query.return_value.returncode = 2
+            with self.assertRaises(AssertionError):
+                lab.assert_package_absent()
 
 
 if __name__ == "__main__":

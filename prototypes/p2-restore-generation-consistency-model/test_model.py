@@ -1,5 +1,7 @@
 import unittest
-from dataclasses import FrozenInstanceError, replace
+from dataclasses import FrozenInstanceError, fields, replace
+from itertools import permutations
+from unittest.mock import patch
 
 from model import (
     REQUIRED_COMPONENTS,
@@ -72,6 +74,36 @@ class RestoreGenerationConsistencyTests(unittest.TestCase):
         self.assertTrue(all(record.generation == 7 for record in active.components))
         self.assertTrue(all(record.marker == "opaque-marker-7" for record in active.components))
 
+    def test_activation_canonicalizes_input_component_order(self):
+        exact = ActiveBundle(INITIAL_IDENTITY, records_for())
+        for records in permutations(exact.components):
+            with self.subTest(order=tuple(record.component for record in records)):
+                store = ActivationStore()
+                active = store.activate(candidate_for(components=records))
+                self.assertEqual(active, exact)
+                self.assertIs(store.active, active)
+
+    def test_replay_of_known_active_bundle_preserves_pointer_and_outcome(self):
+        replay_identity = replace(INITIAL_IDENTITY)
+        replay = candidate_for(replay_identity, tuple(reversed(records_for(replay_identity))))
+        replacement = candidate_for(replace(INITIAL_IDENTITY, generation=2, marker="marker-two"))
+
+        for failure in (None, *InjectedActivationFailure):
+            with self.subTest(failure=failure):
+                store = ActivationStore()
+                original = store.activate(candidate_for())
+                with self.assertRaises(ActivationFailedBeforeActivation):
+                    store.activate(replacement, failure=InjectedActivationFailure.BEFORE_ACTIVATION)
+                self.assertIs(store.active, original)
+                self.assertIs(store.last_outcome.state, ActivationState.INACTIVE)
+
+                replayed = store.activate(replay, failure=failure)
+
+                self.assertIs(replayed, original)
+                self.assertIs(store.active, original)
+                self.assertIs(store.last_outcome.candidate, original)
+                self.assertIs(store.last_outcome.state, ActivationState.ACTIVE)
+
     def test_complete_replacement_swaps_one_bundle_without_mixed_generations(self):
         store = ActivationStore()
         original = store.activate(candidate_for())
@@ -89,6 +121,23 @@ class RestoreGenerationConsistencyTests(unittest.TestCase):
             {("tenant-a", "backup-a", 2, "marker-two")},
         )
         self.assertEqual(tuple(record.component for record in store.active.components), REQUIRED_COMPONENTS)
+
+    def test_non_enum_activation_failpoint_is_denied_without_mutation(self):
+        store = ActivationStore()
+        original = store.activate(candidate_for())
+        prior_outcome = store.last_outcome
+        replacement_identity = BundleIdentity("tenant-a", "backup-a", 2, "marker-two")
+        replacement_candidate = candidate_for(replacement_identity)
+
+        with self.assertRaisesRegex(
+            RestoreContractError, "failure must be an injected activation failpoint"
+        ):
+            store.activate(replacement_candidate, failure="before_activation")
+
+        self.assertIs(store.active, original)
+        self.assertIs(store.last_outcome, prior_outcome)
+        self.assertIs(store.last_outcome.state, prior_outcome.state)
+        self.assertIs(store.last_outcome.candidate, prior_outcome.candidate)
 
     def test_failure_before_activation_is_known_inactive_and_preserves_prior_active(self):
         store = ActivationStore()
@@ -157,6 +206,31 @@ class RestoreGenerationConsistencyTests(unittest.TestCase):
         self.assertEqual(store.active.identity, replacement_identity)
         self.assertEqual(store.last_outcome.state, ActivationState.ACTIVE)
 
+    def test_reconcile_requires_stored_component_order(self):
+        candidate = candidate_for()
+        exact = ActiveBundle(candidate.expected_identity, candidate.components)
+        for records in permutations(exact.components):
+            if records == exact.components:
+                continue
+            with self.subTest(order=tuple(record.component for record in records)):
+                store = ActivationStore()
+                with self.assertRaises(ActivationAcknowledgmentLost):
+                    store.activate(
+                        candidate, failure=InjectedActivationFailure.ACK_LOST_AFTER_ACTIVATION,
+                    )
+                unresolved = store.last_outcome
+                self.assertEqual(unresolved.state, ActivationState.RECONCILIATION_REQUIRED)
+
+                with self.assertRaises(ActivationOutcomeUnresolved):
+                    store.reconcile(ActiveBundle(exact.identity, records))
+                self.assertIs(store.last_outcome, unresolved)
+                self.assertIsNone(store.active)
+
+                resolved = store.reconcile(exact)
+                self.assertEqual(resolved, exact)
+                self.assertIs(store.active, resolved)
+                self.assertEqual(store.last_outcome.state, ActivationState.ACTIVE)
+
     def test_mismatched_readback_and_blind_retries_stay_unresolved_without_mutation(self):
         store = ActivationStore()
         store.activate(candidate_for())
@@ -222,17 +296,105 @@ class RestoreGenerationConsistencyTests(unittest.TestCase):
                 self.assertIsNone(store.active)
 
         for retry_candidate in (replacement_candidate, candidate_for()):
-            with self.subTest(identity=retry_candidate.expected_identity):
-                with self.assertRaises(ActivationOutcomeUnresolved):
-                    store.activate(retry_candidate)
-                self.assertIs(store.last_outcome, unresolved)
-                self.assertIsNone(store.active)
+            for failure in (None, *InjectedActivationFailure):
+                with self.subTest(identity=retry_candidate.expected_identity, failure=failure):
+                    with self.assertRaises(ActivationOutcomeUnresolved):
+                        store.activate(retry_candidate, failure=failure)
+                    self.assertIs(store.last_outcome, unresolved)
+                    self.assertIsNone(store.active)
 
         resolved = store.reconcile(
             ActiveBundle(replacement_identity, records_for(replacement_identity))
         )
         self.assertEqual(resolved.identity, replacement_identity)
         self.assertIs(store.active, resolved)
+
+    def test_partial_typed_readback_preserves_unresolved_outcome(self):
+        candidate = candidate_for()
+        exact = ActiveBundle(candidate.expected_identity, candidate.components)
+
+        def without_field(value, name):
+            # Reconstruct a partial observation without mutating the stored record.
+            partial = object.__new__(type(value))
+            vars(partial).update({key: item for key, item in vars(value).items() if key != name})
+            return partial
+
+        cases = [
+            (f"bundle.{field.name}", without_field(exact, field.name)) for field in fields(exact)
+        ]
+        for field in fields(exact.identity):
+            identity = without_field(exact.identity, field.name)
+            cases.append((f"identity.{field.name}", replace(exact, identity=identity)))
+        for index, record in enumerate(exact.components):
+            for field in fields(record):
+                parts = list(exact.components)
+                parts[index] = without_field(record, field.name)
+                evidence = replace(exact, components=tuple(parts))
+                cases.append((f"{record.component}.{field.name}", evidence))
+
+        store = ActivationStore()
+        with self.assertRaises(ActivationAcknowledgmentLost):
+            store.activate(candidate, failure=InjectedActivationFailure.ACK_LOST_AFTER_ACTIVATION)
+        pending = store.last_outcome
+        self.assertIs(pending.state, ActivationState.RECONCILIATION_REQUIRED)
+        for name, evidence in cases:
+            with self.subTest(missing=name):
+                with self.assertRaises(ActivationOutcomeUnresolved) as rejected:
+                    store.reconcile(evidence)
+                self.assertIsInstance(rejected.exception.__cause__, RestoreContractError)
+                self.assertIs(store.last_outcome, pending)
+                self.assertIsNone(store.active)
+
+        unrelated = without_field(exact.identity, "marker")
+        internal_error = AttributeError("unrelated validator error", name="marker", obj=unrelated)
+        with patch("model._validated_bundle", side_effect=internal_error):
+            with self.assertRaises(AttributeError) as raised:
+                store.reconcile(exact)
+        self.assertIs(raised.exception, internal_error)
+        self.assertIs(store.last_outcome, pending)
+        self.assertIsNone(store.active)
+        self.assertIs(store.reconcile(exact), pending.candidate)
+        self.assertIs(store.active, pending.candidate)
+        self.assertIs(store.last_outcome.state, ActivationState.ACTIVE)
+
+    def test_reconcile_rejects_numerically_equal_noninteger_generations(self):
+        candidate = candidate_for()
+        exact = ActiveBundle(candidate.expected_identity, candidate.components)
+        self.assertIs(type(exact.identity.generation), int)
+        for generation in (True, 1.0):
+            self.assertEqual(generation, exact.identity.generation)
+            wrong_identity = replace(exact.identity, generation=generation)
+            wrong_components = change_component(exact.components, "database", generation=generation)
+            read_backs = (
+                ("bundle identity", replace(exact, identity=wrong_identity)),
+                ("database component", replace(exact, components=wrong_components)),
+            )
+            for location, read_back in read_backs:
+                with self.subTest(location=location, generation=generation):
+                    store = ActivationStore()
+                    with self.assertRaises(ActivationAcknowledgmentLost):
+                        store.activate(
+                            candidate, failure=InjectedActivationFailure.ACK_LOST_AFTER_ACTIVATION,
+                        )
+                    unresolved = store.last_outcome
+                    self.assertEqual(unresolved.state, ActivationState.RECONCILIATION_REQUIRED)
+
+                    with self.assertRaises(ActivationOutcomeUnresolved):
+                        store.reconcile(read_back)
+                    self.assertIs(store.last_outcome, unresolved)
+                    self.assertIsNone(store.active)
+                    with self.assertRaises(ActivationOutcomeUnresolved):
+                        store.activate(candidate)
+                    self.assertIs(store.last_outcome, unresolved)
+                    self.assertIsNone(store.active)
+
+                    resolved = store.reconcile(exact)
+                    self.assertIs(type(resolved.identity.generation), int)
+                    for component in resolved.components:
+                        self.assertIs(type(component.generation), int, component.component)
+                    self.assertEqual(resolved, exact)
+                    self.assertIs(store.active, resolved)
+                    self.assertEqual(store.last_outcome.state, ActivationState.ACTIVE)
 
     def test_reconcile_without_pending_outcome_is_denied_without_mutation(self):
         store = ActivationStore()

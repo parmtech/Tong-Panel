@@ -31,6 +31,17 @@ var (
 // archive stage makes usage unknown until its publication is reconciled; age,
 // ownership, permissions and an absent lock cannot prove it is safe to ignore.
 func (r *Root) MeasureUsage(maxEntries, maxDepth int) (int64, error) {
+	return r.measureUsage(maxEntries, maxDepth, false)
+}
+
+// MeasureUsageForQuotaReconciliation reports the same logical file usage as
+// MeasureUsage, but refuses to reconcile while a root-level private write stage
+// is present. Callers must still quiesce writers outside this Root.
+func (r *Root) MeasureUsageForQuotaReconciliation(maxEntries, maxDepth int) (int64, error) {
+	return r.measureUsage(maxEntries, maxDepth, true)
+}
+
+func (r *Root) measureUsage(maxEntries, maxDepth int, rejectWriteStages bool) (int64, error) {
 	if r == nil {
 		return 0, ErrClosed
 	}
@@ -52,7 +63,7 @@ func (r *Root) MeasureUsage(maxEntries, maxDepth int) (int64, error) {
 		return 0, err
 	}
 	defer unix.Close(rootFD)
-	state := usageScanState{maxEntries: maxEntries, maxDepth: maxDepth}
+	state := usageScanState{maxEntries: maxEntries, maxDepth: maxDepth, rejectWriteStages: rejectWriteStages}
 	if err := scanUsageDirectory(rootFD, 0, true, &state); err != nil {
 		return 0, err
 	}
@@ -60,10 +71,11 @@ func (r *Root) MeasureUsage(maxEntries, maxDepth int) (int64, error) {
 }
 
 type usageScanState struct {
-	maxEntries int
-	maxDepth   int
-	entries    int
-	total      int64
+	maxEntries        int
+	maxDepth          int
+	entries           int
+	total             int64
+	rejectWriteStages bool
 }
 
 func scanUsageDirectory(dirFD int, depth int, root bool, state *usageScanState) error {
@@ -83,6 +95,9 @@ func scanUsageDirectory(dirFD int, depth int, root bool, state *usageScanState) 
 			return err
 		}
 		for _, name := range names {
+			if root && state.rejectWriteStages && strings.HasPrefix(name, writeStagePrefix) {
+				return ErrUsageSnapshotDirty
+			}
 			if root && strings.HasPrefix(name, archiveStagePrefix) {
 				return ErrUsageSnapshotDirty
 			}

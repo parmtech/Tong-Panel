@@ -230,6 +230,61 @@ for failure_mode in partial-build info-failure; do
   fi
 done
 
+# A failed final rename must preserve an existing package and leave no staged
+# artifact behind. Exercise the same failure with both absent and existing
+# destinations after the fake dpkg-deb build and validation have succeeded.
+cat >"$work/publication-bin/mv" <<'MV'
+#!/usr/bin/env bash
+set -eu
+[[ "$#" -eq 4 && "$1" == -fT && "$2" == -- && -s "$3" ]] || exit 92
+[[ "$4" == "$EXPECTED_MV_TARGET" ]] || exit 93
+printf 'called\n' >"$MV_FAILURE_CALLED"
+exit 47
+MV
+chmod 0755 "$work/publication-bin/mv"
+
+run_final_move_failure() {
+  local target=$1 status
+  local call_marker="$work/mv-failure-called"
+  local dpkg_deb_log="$work/mv-failure-dpkg-deb.calls"
+  rm -f -- "$call_marker" "$dpkg_deb_log"
+  if PATH="$work/publication-bin:$PATH" TMPDIR="$work/private-tmp" \
+    DPKG_DEB_TEST_MODE=success EXPECTED_MV_TARGET="$target" \
+    MV_FAILURE_CALLED="$call_marker" DPKG_DEB_CALL_LOG="$dpkg_deb_log" \
+    bash scripts/build_deb.sh "$target" "0.0.0~dev.1" "$tongd" "$tongctl" \
+    >"$work/publication.stdout" 2>"$work/publication.stderr"; then
+    echo "package builder unexpectedly succeeded after final mv failure" >&2
+    exit 1
+  else
+    status=$?
+  fi
+  [[ "$status" == 47 ]]
+  [[ "$(cat "$call_marker")" == called ]]
+  [[ "$(cat "$dpkg_deb_log")" == $'--build\n--info' ]]
+  assert_no_package_staging "$(dirname -- "$target")" "$work/private-tmp"
+}
+
+move_failure_absent_target="$work/publication output/mv-failure-absent.deb"
+run_final_move_failure "$move_failure_absent_target"
+[[ ! -e "$move_failure_absent_target" && ! -L "$move_failure_absent_target" ]]
+
+move_failure_sentinel_target="$work/publication output/mv-failure-sentinel.deb"
+move_failure_sentinel_expected="$work/mv-failure-sentinel.expected"
+printf 'sentinel preserved after final mv failure\n' >"$move_failure_sentinel_expected"
+cp "$move_failure_sentinel_expected" "$move_failure_sentinel_target"
+chmod 0600 "$move_failure_sentinel_target"
+move_failure_sentinel_mode_before="$(stat -c '%a' "$move_failure_sentinel_target")"
+if [[ "$check_mode_assertions" == true ]]; then
+  [[ "$move_failure_sentinel_mode_before" == 600 ]]
+fi
+run_final_move_failure "$move_failure_sentinel_target"
+cmp "$move_failure_sentinel_expected" "$move_failure_sentinel_target"
+[[ "$(stat -c '%a' "$move_failure_sentinel_target")" == "$move_failure_sentinel_mode_before" ]]
+if [[ "$check_mode_assertions" == true ]]; then
+  [[ "$(stat -c '%a' "$move_failure_sentinel_target")" == 600 ]]
+fi
+rm -f -- "$work/publication-bin/mv"
+
 special_target="$work/publication output/-synthetic package.deb"
 special_expected="$work/synthetic-archive.expected"
 printf '%s\n' 'synthetic archive' >"$special_expected"

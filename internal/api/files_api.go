@@ -6,10 +6,12 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"path"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/parmtech/tong-panel/internal/auth"
 	"github.com/parmtech/tong-panel/internal/rbac"
 )
 
@@ -223,6 +225,23 @@ func (s *Server) fileContent(w http.ResponseWriter, r *http.Request, p rbac.Prin
 	}
 }
 
+// validDeleteRelativePath mirrors the traversal rule enforced by the file
+// service (internal/files validRelativePath): reject empty, NUL, absolute,
+// non-clean, or dot-component paths. It is checked in fileDelete before the
+// cookie-session guard so an invalid path is a 400 even for cookie-backed
+// requests, matching the API contract that ErrFilePathInvalid maps to 400.
+func validDeleteRelativePath(name string) bool {
+	if name == "" || strings.ContainsRune(name, '\x00') || path.IsAbs(name) || path.Clean(name) != name {
+		return false
+	}
+	for _, component := range strings.Split(name, "/") {
+		if component == "" || component == "." || component == ".." {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *Server) fileDelete(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
 	if !p.Can("files:write", p.TenantID) {
 		fail(w, http.StatusForbidden, "forbidden")
@@ -235,6 +254,22 @@ func (s *Server) fileDelete(w http.ResponseWriter, r *http.Request, p rbac.Princ
 	relative, _, err := parseTenantFileQuery(r, false, true)
 	if err != nil {
 		fail(w, http.StatusBadRequest, "invalid_file_request")
+		return
+	}
+	if !validDeleteRelativePath(relative) {
+		// Reject traversal/absolute/non-clean paths as 400 before the
+		// cookie-session guard below, so an invalid path keeps its
+		// invalid-request signal instead of reading as forbidden. The file
+		// service enforces the same rule again on removal.
+		fail(w, http.StatusBadRequest, "invalid_file_request")
+		return
+	}
+	if _, cookieBacked := r.Context().Value(sessionProofKey{}).(auth.SessionReadProof); cookieBacked {
+		// Cookie session revocation is not synchronized with the file-mutation
+		// barrier or the filesystem quarantine/unlink sequence. Until reviewed
+		// admission and recovery semantics are selected, fail closed for this
+		// destructive route. Developer bearer requests retain the prototype path.
+		fail(w, http.StatusForbidden, "forbidden")
 		return
 	}
 	release, err := s.FileMutationBarrier.Acquire(r.Context(), p.TenantID, false)

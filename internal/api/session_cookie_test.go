@@ -365,6 +365,37 @@ func TestSQLiteCookieSessionRevocationAndCurrentRole(t *testing.T) {
 	}
 }
 
+func TestSQLiteCookieSessionMembershipRemovalDeniesProtectedRequests(t *testing.T) {
+	s, _, db, token, csrf := setupCookieAPI(t)
+	if _, err := db.Exec("DELETE FROM memberships WHERE tenant_id='tenant-a' AND identity_id='u1'"); err != nil {
+		t.Fatal(err)
+	}
+
+	const wantUnauthorized = `{"error":{"code":"unauthorized","message":"Unauthorized"}}`
+	for _, tc := range []struct {
+		name, method, path, body string
+	}{
+		{name: "identity read", method: http.MethodGet, path: "/api/v1/me"},
+		{name: "jobs read", method: http.MethodGet, path: "/api/v1/jobs"},
+		{name: "job create", method: http.MethodPost, path: "/api/v1/jobs", body: `{"kind":"validation.noop"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := cookieCall(s.Handler(), tc.method, tc.path, token, csrf, "https://panel.test", tc.body)
+			if rec.Code != http.StatusUnauthorized || strings.TrimSpace(rec.Body.String()) != wantUnauthorized {
+				t.Fatalf("removed-membership request returned %d %s; want generic unauthorized", rec.Code, rec.Body.String())
+			}
+		})
+	}
+
+	created, err := s.SQLJobs.List("tenant-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(created) != 0 {
+		t.Fatalf("removed-membership cookie enqueued %d jobs; want none", len(created))
+	}
+}
+
 func TestCookieAuthenticationStopsAfterRequestCancellation(t *testing.T) {
 	s, _, db, token, _ := setupCookieAPI(t)
 	db.SetMaxOpenConns(1)

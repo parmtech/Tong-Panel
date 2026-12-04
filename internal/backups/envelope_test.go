@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -152,6 +153,19 @@ func TestEnvelopeRejectsInvalidInputs(t *testing.T) {
 				t.Fatalf("Encrypt() error = %v, want %v", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestValidateTenantID(t *testing.T) {
+	for _, id := range []string{".", "AZaz09._-", strings.Repeat("a", 128)} {
+		if err := ValidateTenantID(id); err != nil {
+			t.Errorf("ValidateTenantID(%q) = %v, want nil", id, err)
+		}
+	}
+	for _, id := range []string{"tenant/child", "ténant", strings.Repeat("a", 129)} {
+		if err := ValidateTenantID(id); !errors.Is(err, ErrInvalidTenant) {
+			t.Errorf("ValidateTenantID(%q) = %v, want ErrInvalidTenant", id, err)
+		}
 	}
 }
 

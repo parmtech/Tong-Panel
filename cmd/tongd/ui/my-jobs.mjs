@@ -85,9 +85,15 @@ async function request(path, fetcher, { signal, timeoutMs = 10000 } = {}) {
             // replaces the JSON error with an empty or non-JSON response.
             if (response.status === 401) throw new MyJobsError('session_required');
             if (response.status === 403) throw new MyJobsError('forbidden');
+            if (response.status === 404 && path.split('?')[0] !== '/api/v1/jobs') throw new MyJobsError('not_found');
+            if (response.ok && response.status !== 200) throw new MyJobsError('invalid_response');
             if (!/^application\/json(?:\s*;|$)/i.test(response.headers.get('Content-Type') ?? '') || !response.body?.getReader) throw new MyJobsError('invalid_response');
             const declaredLength = response.headers.get('Content-Length');
             if (declaredLength !== null && (!/^\d+$/.test(declaredLength) || Number(declaredLength) > maximumBytes)) throw new MyJobsError('invalid_response');
+            // Fetch may decode a compressed body while preserving its encoded Content-Length.
+            const encodings = response.headers.get('Content-Encoding')?.split(',').map(value => value.trim().toLowerCase());
+            const expectedLength = response.ok && declaredLength !== null && (!encodings || encodings.every(value => value === '' || value === 'identity'))
+                ? Number(declaredLength) : null;
             reader = response.body.getReader();
             const bytes = new Uint8Array(maximumBytes);
             let length = 0;
@@ -98,16 +104,15 @@ async function request(path, fetcher, { signal, timeoutMs = 10000 } = {}) {
                 bytes.set(value, length);
                 length += value.byteLength;
             }
+            if (expectedLength !== null && length !== expectedLength) throw new MyJobsError('invalid_response');
             let data;
             try { data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, length))); }
             catch { throw new MyJobsError('invalid_response'); }
             if (!response.ok) {
-                if (response.status === 404 && path.split('?')[0] !== '/api/v1/jobs') throw new MyJobsError('not_found');
                 const code = data?.error?.code;
                 if (response.status === 503 && ['auth_unconfigured', 'jobs_unconfigured', 'jobs_unavailable'].includes(code)) throw new MyJobsError(code);
                 throw new MyJobsError('unavailable');
             }
-            if (response.status !== 200) throw new MyJobsError('invalid_response');
             return data;
         })()]);
     } catch (error) {

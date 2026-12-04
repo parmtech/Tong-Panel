@@ -134,6 +134,62 @@ func TestSiteAPIRequiresAuthAndEnforcesTenantScope(t *testing.T) {
 	}
 }
 
+func TestSiteAndDatabaseCreateRejectInvalidJSONWithoutSideEffects(t *testing.T) {
+	server, _, db := setupSiteAPI(t)
+	h := server.Handler()
+	assertCounts := func(t *testing.T, wantSites, wantDatabases int) {
+		t.Helper()
+		var siteCount, databaseCount int
+		if err := db.QueryRow("SELECT count(*) FROM sites").Scan(&siteCount); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.QueryRow("SELECT count(*) FROM site_databases").Scan(&databaseCount); err != nil {
+			t.Fatal(err)
+		}
+		if siteCount != wantSites || databaseCount != wantDatabases {
+			t.Fatalf("site/database rows = %d/%d, want %d/%d", siteCount, databaseCount, wantSites, wantDatabases)
+		}
+	}
+	assertRejected := func(t *testing.T, path, body, wantCode string) {
+		t.Helper()
+		rec := call(h, http.MethodPost, path, secret, "", body)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("POST %s returned %d: %s, want 400", path, rec.Code, rec.Body.String())
+		}
+		var problem failure
+		if err := json.Unmarshal(rec.Body.Bytes(), &problem); err != nil || problem.Error.Code != wantCode {
+			t.Fatalf("POST %s error=%s code=%q err=%v, want %q", path, rec.Body.String(), problem.Error.Code, err, wantCode)
+		}
+	}
+
+	t.Run("site trailing JSON", func(t *testing.T) {
+		assertRejected(t, "/api/v1/sites", `{"site_id":"trailing-site","primary_domain":"trailing.example.test"} {}`, "invalid_site_request")
+		assertCounts(t, 0, 0)
+	})
+	t.Run("site oversized body", func(t *testing.T) {
+		body := `{"site_id":"oversized-site","primary_domain":"oversized.example.test"}` + strings.Repeat(" ", maxSiteRequestBytes+1)
+		assertRejected(t, "/api/v1/sites", body, "invalid_site_request")
+		assertCounts(t, 0, 0)
+	})
+
+	created := createTestSite(t, h, secret, "database-validation-site", "database-validation.example.test")
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create prerequisite site returned %d: %s", created.Code, created.Body.String())
+	}
+	assertCounts(t, 1, 0)
+	databasePath := "/api/v1/sites/database-validation-site/databases"
+	t.Run("database trailing JSON", func(t *testing.T) {
+		assertRejected(t, databasePath, `{"database_id":"trailing-db"} {}`, "invalid_database_request")
+		assertCounts(t, 1, 0)
+	})
+	t.Run("database oversized body", func(t *testing.T) {
+		const databaseRequestLimit = 4096
+		body := `{"database_id":"oversized-db"}` + strings.Repeat(" ", databaseRequestLimit+1)
+		assertRejected(t, databasePath, body, "invalid_database_request")
+		assertCounts(t, 1, 0)
+	})
+}
+
 func TestSiteCreateCanceledContextDoesNotWriteErrorResponse(t *testing.T) {
 	server, _, db := setupSiteAPI(t)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -584,6 +640,48 @@ func TestConcurrentSiteAliasAddHasSingleWinner(t *testing.T) {
 	if !((a == http.StatusCreated && b == http.StatusConflict) ||
 		(a == http.StatusConflict && b == http.StatusCreated)) {
 		t.Fatalf("concurrent alias creation statuses=(%d,%d), want one claim and one conflict", a, b)
+	}
+}
+
+func TestConcurrentSiteAliasAddAtLimit(t *testing.T) {
+	server, _, db := setupSiteAPI(t)
+	ctx := context.Background()
+	spec := sites.SiteSpec{TenantID: "tenant-a", SiteID: "site-a", PrimaryDomain: "primary.example.test", DocumentRoot: "sites/site-a/public"}
+	for i := range sites.MaxAliases - 1 {
+		spec.Aliases = append(spec.Aliases, fmt.Sprintf("alias-%d.example.test", i))
+	}
+	if err := server.SiteCatalog.Create(ctx, spec); err != nil {
+		t.Fatal(err)
+	}
+	db.SetMaxOpenConns(2)
+	h := server.Handler()
+	start := make(chan struct{})
+	results := make(chan *httptest.ResponseRecorder, 2)
+	for _, domain := range []string{"left.example.test", "right.example.test"} {
+		go func() {
+			<-start
+			results <- call(h, http.MethodPost, "/api/v1/sites/site-a/domains", secret, "", fmt.Sprintf(`{"domain":%q}`, domain))
+		}()
+	}
+	close(start)
+	added, denied := <-results, <-results
+	if denied.Code == http.StatusCreated {
+		added, denied = denied, added
+	}
+	if added.Code != http.StatusCreated || denied.Code != http.StatusBadRequest {
+		t.Fatalf("concurrent alias responses: %d %s, %d %s", added.Code, added.Body.String(), denied.Code, denied.Body.String())
+	}
+	var problem failure
+	if err := json.Unmarshal(denied.Body.Bytes(), &problem); err != nil || problem.Error.Code != "invalid_site_request" {
+		t.Fatalf("over-limit response: %s, err=%v", denied.Body.String(), err)
+	}
+	record, err := server.SiteCatalog.Get(ctx, spec.TenantID, spec.SiteID)
+	if err != nil || len(record.Domains) != sites.MaxAliases+1 {
+		t.Fatalf("domains=%d err=%v, want primary and %d aliases", len(record.Domains), err, sites.MaxAliases)
+	}
+	var audits int
+	if err := db.QueryRow("SELECT count(*) FROM audit_events WHERE action='site.alias_added'").Scan(&audits); err != nil || audits != 1 {
+		t.Fatalf("alias add audit records=%d err=%v, want one", audits, err)
 	}
 }
 

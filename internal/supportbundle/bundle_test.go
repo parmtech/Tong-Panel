@@ -67,25 +67,57 @@ func TestBuildDoesNotExportInjectedIdentifiersOrEnvironment(t *testing.T) {
 }
 
 func TestDistributionPairsMalformedAndOversizeFacts(t *testing.T) {
+	const prefix = "ID=ubuntu\nVERSION_ID=24.04\n#"
+	atLimit := prefix + strings.Repeat("x", 64*1024-len(prefix))
 	for _, test := range []struct {
 		name, raw, distribution, version, status string
 	}{
 		{"debian", "ID='debian'\nVERSION_ID=12", "debian", "12", "lab_candidate"},
+		{"quoted Ubuntu and unrelated quote", "PRETTY_NAME=private-token's Linux\nID=\"ubuntu\"\nVERSION_ID='24.04'", "ubuntu", "24.04", "lab_candidate"},
+		{"literal quote inside quoted value", "ID=\"vendor's-linux\"\nVERSION_ID=12", "other", "other", "outside_lab_targets"},
 		{"unsupported version", "ID=ubuntu\nVERSION_ID=private-token", "ubuntu", "other", "outside_lab_targets"},
 		{"crossed version", "ID=debian\nVERSION_ID=24.04", "debian", "other", "outside_lab_targets"},
 		{"unrecognised", "ID=private-token\nVERSION_ID=12", "other", "other", "outside_lab_targets"},
 		{"missing", "", "unknown", "unknown", "unknown"},
 		{"malformed", "ID=ubuntu", "unknown", "unknown", "unknown"},
+		{"empty quoted ID", "ID=\"\"\nVERSION_ID=12\nPRETTY_NAME=private-token", "unknown", "unknown", "unknown"},
+		{"empty quoted version", "ID=debian\nVERSION_ID=''\nPRETTY_NAME=private-token", "unknown", "unknown", "unknown"},
 		{"duplicate", "ID=ubuntu\nID=debian\nVERSION_ID=12", "unknown", "unknown", "unknown"},
+		{"duplicate version", "ID=debian\nVERSION_ID='12'\nVERSION_ID=12", "unknown", "unknown", "unknown"},
 		{"unclosed quote", "ID=ubuntu\nVERSION_ID=\"24.04", "unknown", "unknown", "unknown"},
-		{"oversize", strings.Repeat("x", 64*1024+1), "unknown", "unknown", "unknown"},
+		{"trailing ID quote", "ID=ubuntu'\nVERSION_ID=24.04", "unknown", "unknown", "unknown"},
+		{"trailing version quote", "ID=debian\nVERSION_ID=12\"", "unknown", "unknown", "unknown"},
+		{"embedded ID quote", "ID=ub'untu\nVERSION_ID=24.04", "unknown", "unknown", "unknown"},
+		{"embedded version quote", "ID=debian\nVERSION_ID=1\"2", "unknown", "unknown", "unknown"},
+		{"adjacent quoted fragments", "ID='ubu''ntu'\nVERSION_ID=24.04", "unknown", "unknown", "unknown"},
+		{"extra closing delimiter", "ID=debian\nVERSION_ID=\"12\"\"", "unknown", "unknown", "unknown"},
+		{"text after quoted value", "ID=ubuntu\nVERSION_ID=\"24.04\"private-token", "unknown", "unknown", "unknown"},
+		{"mismatched delimiters", "ID='ubuntu\"\nVERSION_ID=24.04", "unknown", "unknown", "unknown"},
+		{"at size limit", atLimit, "ubuntu", "24.04", "lab_candidate"},
+		{"oversize", atLimit + "x", "unknown", "unknown", "unknown"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			facts := completeFacts()
 			facts.OSRelease = test.raw
 			bundle := Build(facts)
 			if bundle.Platform.Distribution != test.distribution || bundle.Platform.Version != test.version || bundle.Diagnostics.OS != test.status {
-				t.Fatal("unexpected allowlisted OS classification")
+				t.Errorf("distribution, version, OS diagnostic = %q, %q, %q, want %q, %q, %q",
+					bundle.Platform.Distribution, bundle.Platform.Version, bundle.Diagnostics.OS,
+					test.distribution, test.version, test.status)
+			}
+			wantCollection := Collection{Status: "complete", Code: "facts_collected"}
+			if test.status == "unknown" {
+				wantCollection = Collection{Status: "partial", Code: "facts_incomplete"}
+			}
+			if bundle.Collection != wantCollection {
+				t.Errorf("collection = %#v, want %#v", bundle.Collection, wantCollection)
+			}
+			encoded, err := json.Marshal(bundle)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(encoded), "private-token") {
+				t.Error("support export included non-allowlisted OS metadata")
 			}
 		})
 	}
@@ -113,6 +145,22 @@ func TestBuildKeepsUnknownAndPartialFactsDistinctFromAdequate(t *testing.T) {
 	bundle = Build(facts)
 	if bundle.Diagnostics.Memory != "low" || bundle.Diagnostics.WebPorts != "unknown" {
 		t.Fatal("unknown port collection must not claim absence of a listener")
+	}
+}
+
+func TestBuildMarksFailedCollectionPartialWithKnownFacts(t *testing.T) {
+	facts := completeFacts()
+	facts.CollectionFailed = true
+	bundle := Build(facts)
+
+	if bundle.Collection != (Collection{Status: "partial", Code: "facts_incomplete"}) {
+		t.Fatalf("collection = %#v, want partial facts_incomplete", bundle.Collection)
+	}
+	if bundle.Platform != (Platform{OS: "linux", Arch: "amd64", Distribution: "ubuntu", Version: "24.04"}) {
+		t.Fatalf("known platform facts changed after collection failure: %#v", bundle.Platform)
+	}
+	if bundle.Diagnostics != (Diagnostics{OS: "lab_candidate", Memory: "adequate", Disk: "adequate", WebPorts: "not_seen"}) {
+		t.Fatalf("known diagnostic classifications changed after collection failure: %#v", bundle.Diagnostics)
 	}
 }
 

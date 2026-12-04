@@ -1,6 +1,8 @@
 import ast
 import contextlib
+import errno
 import io
+import json
 import os
 import re
 import shutil
@@ -330,6 +332,7 @@ class HTTPSIsolationProbeTests(unittest.TestCase):
     def test_guest_phase_stages_precede_operations_in_order(self):
         script = Path(__file__).with_name("clean_vm_smoke.sh").read_text()
         guest = script.split("<<'GUEST'\n", 1)[1].split("\nGUEST\n", 1)[0]
+        self.assertIn('retry_guest_scp scripts/smoke_p1.py scripts/smoke_environment.py "$guest:/home/ci/"', script)
         self.assertLess(script.index("vm_stage=source_guest_setup"), script.index("vm_stage=source_guest_tests"))
         self.assertLess(script.index("vm_stage=source_guest_setup"), script.index('retry_guest_ssh "cloud-init status --wait"'))
         self.assertLess(script.index("vm_stage=restore_guest_boot"), script.index("vm_stage=restore_guest_setup"))
@@ -350,7 +353,7 @@ class HTTPSIsolationProbeTests(unittest.TestCase):
             ("encrypted_backup_restore", "bash ./tong-p1-dev/tests/encrypted-backup-restore.sh"),
             ("wordpress_backup_restore", "sudo env TONG_DISPOSABLE_WORDPRESS_RESTORE=1 bash ./smoke_wordpress_backup_source.sh"),
             ("p1_smoke", "python3 /home/ci/smoke_p1.py"),
-            ("doctor", "/home/ci/tong-p1-dev/bin/tongctl doctor > doctor.json"),
+            ("doctor", "python3 /home/ci/smoke_environment.py /home/ci/tong-p1-dev/bin/tongctl doctor > doctor.json"),
             ("package_lifecycle", "bash ./p2_package_install_vm.sh"),
         ]
         marker_positions = []
@@ -362,6 +365,38 @@ class HTTPSIsolationProbeTests(unittest.TestCase):
                 self.assertTrue(guest.startswith(operation, marker_position + len(marker)))
                 marker_positions.append(marker_position)
         self.assertEqual(marker_positions, sorted(marker_positions))
+
+    def test_clean_vm_orchestrates_encrypted_database_artifacts_for_both_tenants(self):
+        # Static orchestration checks do not execute the restore; the clean-VM
+        # workflow exercises the actual guest path on its candidate SHA.
+        script = Path(__file__).with_name("clean_vm_smoke.sh").read_text()
+        guest = script.split("<<'GUEST'\n", 1)[1].split("\nGUEST\n", 1)[0]
+        stage = "smoke_stage=encrypted_backup_restore\n"
+        next_stage = "\nsmoke_stage=wordpress_backup_restore\n"
+        begin = guest.index(stage) + len(stage)
+        end = guest.index(next_stage, begin)
+        self.assertEqual(guest[begin:end].splitlines(), [
+            "bash ./tong-p1-dev/tests/encrypted-backup-restore.sh",
+            "bash ./tong-p1-dev/tests/encrypted-backup-restore.sh b",
+        ])
+
+        self.assertIn(
+            'retry_guest_scp "$guest:/home/ci/tenant-a.backup.tpbk" "$guest:/home/ci/tenant-b.backup.tpbk" "$guest:/home/ci/wrapping.key" "$work/"',
+            script,
+        )
+        self.assertIn(
+            'retry_guest_scp "$work/tenant-a.backup.tpbk" "$work/tenant-b.backup.tpbk" "$work/wrapping.key" "$guest:/home/ci/"',
+            script,
+        )
+
+        restore = script.split("<<'RESTORE'\n", 1)[1].split("\nRESTORE\n", 1)[0]
+        self.assertIn("CREATE DATABASE tp_backup_restore_a;", restore)
+        self.assertIn("CREATE DATABASE tp_backup_restore_b;", restore)
+        self.assertIn("decrypt --tenant tenant-b --key-file /home/ci/wrapping.key --output /home/ci/should-not-exist.sql < /home/ci/tenant-a.backup.tpbk", restore)
+        self.assertIn("decrypt --tenant tenant-a --key-file /home/ci/wrapping.key --output /home/ci/should-not-exist-b.sql < /home/ci/tenant-b.backup.tpbk", restore)
+        self.assertIn("[[ \"$restored_a\" == private-tenant-restore-fixture-a-v1 ]]", restore)
+        self.assertIn("[[ \"$restored_b\" == private-tenant-restore-fixture-b-v1 ]]", restore)
+        self.assertIn("[[ \"$guard_a\" == untouched-before-restore && \"$guard_b\" == untouched-before-restore ]]", restore)
 
     def test_guest_failure_snapshot_prints_only_fixed_metadata(self):
         script = Path(__file__).with_name("clean_vm_smoke.sh").read_text()
@@ -506,6 +541,301 @@ class HTTPSIsolationProbeTests(unittest.TestCase):
             self.assertEqual(result.returncode, 17)
             self.assertEqual(result.stdout.splitlines(), ["probe-call", "diagnostic-call"])
             self.assertRegex(result.stderr, r"\AHTTPS isolation probe failed; fixture diagnostics are metadata only\n::error::clean_guest failure_stage=https_isolation line=[0-9]+ status=17\n\Z")
+
+
+class RestoreFixtureSafetyTests(unittest.TestCase):
+    def test_source_marker_exclusive_create_preserves_existing_inode(self):
+        script = Path(__file__).with_name("smoke_wordpress_backup_source.sh").read_text()
+        creation = script.split("<<'PY_CREATE_MARKER'\n", 1)[1].split("\nPY_CREATE_MARKER\n", 1)[0]
+        self.assertIn('sudo -u "$content_owner" python3 - "$source_marker"', script)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sentinel, marker = root / "private", root / "marker"
+            sentinel.write_text("unrelated data")
+            original_mode = sentinel.stat().st_mode
+            os.link(sentinel, marker)
+            with patch("sys.argv", ["fixture", str(marker), "fixture marker"]), self.assertRaises(FileExistsError):
+                exec(compile(creation, "<exclusive marker>", "exec"), {})
+            self.assertEqual(sentinel.read_text(), "unrelated data")
+            self.assertEqual(sentinel.stat().st_mode, original_mode)
+            marker.unlink()
+            # Windows lacks fchmod; retain execution coverage for exclusive
+            # creation and contents, while Linux also checks the actual mode.
+            if hasattr(os, "fchmod"):
+                with patch("sys.argv", ["fixture", str(marker), "fixture marker"]):
+                    exec(compile(creation, "<exclusive marker>", "exec"), {})
+                self.assertEqual(marker.read_text(), "fixture marker\n")
+                if os.name == "posix":
+                    self.assertEqual(stat.S_IMODE(marker.stat().st_mode), 0o644)
+
+    def test_config_copy_rejects_links_and_copies_validated_descriptor(self):
+        if not hasattr(os, "O_NOFOLLOW") or os.open not in os.supports_dir_fd:
+            self.skipTest("requires Linux no-follow directory descriptors")
+        script = Path(__file__).with_name("smoke_wordpress_backup_source.sh").read_text()
+        copying = script.split("<<'PY_COPY_CONFIG'\n", 1)[1].split("\nPY_COPY_CONFIG\n", 1)[0]
+        self.assertNotIn('install -m 0600 "$site/wp-config.php"', script)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            tenant = root / "tenant"
+            tenant.mkdir()
+            source, destination = tenant / "wp-config.php", root / "copy"
+            private = root / "private"
+            private.write_text("other tenant secret")
+            def run():
+                with patch("sys.argv", ["fixture", str(source), str(destination)]):
+                    exec(compile(copying, "<config copy>", "exec"), {})
+            source.symlink_to(private)
+            with self.assertRaises(OSError):
+                run()
+            self.assertFalse(destination.exists())
+            source.unlink()
+            os.link(private, source)
+            with self.assertRaises(SystemExit):
+                run()
+            self.assertFalse(destination.exists())
+            source.unlink()
+            source.mkdir()
+            with patch("os.fdopen") as wrap, self.assertRaises(SystemExit):
+                run()
+            wrap.assert_not_called()
+            self.assertFalse(destination.exists())
+            source.rmdir()
+            source.write_text("fixture config")
+            linked_parent = root / "linked-parent"
+            linked_parent.symlink_to(tenant, target_is_directory=True)
+            with patch("sys.argv", ["fixture", str(linked_parent / source.name), str(destination)]), self.assertRaises(OSError):
+                exec(compile(copying, "<config copy>", "exec"), {})
+            self.assertFalse(destination.exists())
+            original_fstat = os.fstat
+            def replace_after_validation(fd):
+                info = original_fstat(fd)
+                source.rename(tenant / "old-config")
+                source.symlink_to(private)
+                return info
+            with patch("os.fstat", side_effect=replace_after_validation):
+                run()
+            self.assertEqual(destination.read_text(), "fixture config")
+            self.assertEqual(stat.S_IMODE(destination.stat().st_mode), 0o600)
+            self.assertEqual(private.read_text(), "other tenant secret")
+
+    def test_outer_wordpress_cleanup_preserves_unowned_sql_and_content(self):
+        bash = shutil.which("bash")
+        if not bash:
+            self.skipTest("requires Bash")
+        script = Path(__file__).with_name("clean_vm_smoke.sh").read_text()
+        setup = script[script.index('wp_db_a_created=false'):script.index('\numask 077\n', script.index('wp_db_a_created=false'))]
+        cleanup = setup.split('cleanup_wp_lab() {\n', 1)[1].split('\n}\n', 1)[0]
+        self.assertNotIn('/public/wordpress/', cleanup)
+        for failure, expected in ((1, []), (2, ["db_a"]), (3, ["db_a", "db_b"]), (4, ["user_a", "db_a", "db_b"]), (5, ["user_a", "user_b", "db_a", "db_b"])):
+            with self.subTest(failure=failure):
+                prelude = r'''set -Eeuo pipefail
+wp_db_a=db_a
+wp_db_b=db_b
+wp_user_a=user_a
+wp_user_b=user_b
+wp_password_a=fixture
+wp_password_b=fixture
+calls=0
+rm() { :; }
+sudo() {
+  local sql
+  if [[ "${1:-}" == rm ]]; then return 0; fi
+  if [[ "${4:-}" == -e ]]; then sql="$5"; else sql="$(cat)"; fi
+  if [[ "$sql" == DROP* ]]; then
+    case "$sql" in
+      *"'user_a'"*) printf 'user_a\n' >&3 ;;
+      *"'user_b'"*) printf 'user_b\n' >&3 ;;
+      *'`db_a`'*) printf 'db_a\n' >&3 ;;
+      *'`db_b`'*) printf 'db_b\n' >&3 ;;
+    esac
+    return 0
+  fi
+  calls=$((calls + 1))
+  [[ "$calls" != "$FAIL_CREATE" ]]
+}
+'''
+                result = subprocess.run([bash, "-c", "exec 3>&1\n" + prelude + setup], env={**os.environ, "FAIL_CREATE": str(failure)}, capture_output=True, text=True, timeout=10)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout.splitlines(), expected)
+
+    def test_source_inspection_rejects_root_and_nested_links_before_copy(self):
+        script = Path(__file__).with_name("smoke_wordpress_backup_source.sh").read_text()
+        inspection = script.split("<<'PY_SOURCE_LINKS'\n", 1)[1].split("\nPY_SOURCE_LINKS\n", 1)[0]
+        calls = [match.start() for match in re.finditer(r"(?m)^reject_wordpress_content_links$", script)]
+        self.assertEqual(len(calls), 2)
+        self.assertLess(calls[0], script.index("# Put and verify each tenant's upload marker"))
+        post_quiescence = script.index("# Verify the source trees again after both fixture services have quiesced")
+        self.assertLess(post_quiescence, calls[1])
+        self.assertLess(calls[1], script.index("# This database marker and upload marker"))
+        self.assertLess(script.index("<<'PY_SOURCE_LINKS'"), script.index('cp -a "$site/wp-content"'))
+        for component in ("root", "nested"):
+            with self.subTest(component=component), tempfile.TemporaryDirectory() as directory:
+                base = Path(directory)
+                content, outside = base / "content", base / "outside"
+                outside.mkdir()
+                try:
+                    if component == "root":
+                        content.symlink_to(outside, target_is_directory=True)
+                    else:
+                        content.mkdir()
+                        (content / "uploads").symlink_to(outside, target_is_directory=True)
+                except OSError:
+                    self.skipTest("directory symlinks are unavailable")
+                with patch("sys.argv", ["fixture", str(content)]), self.assertRaises(SystemExit):
+                    exec(compile(inspection, "<source inspection>", "exec"), {})
+
+    def test_source_inspection_rejects_hardlinked_content_before_snapshot(self):
+        script = Path(__file__).with_name("smoke_wordpress_backup_source.sh").read_text()
+        inspection = script.split("<<'PY_SOURCE_LINKS'\n", 1)[1].split("\nPY_SOURCE_LINKS\n", 1)[0]
+        calls = [match.start() for match in re.finditer(r"(?m)^reject_wordpress_content_links$", script)]
+        self.assertEqual(len(calls), 2)
+        self.assertLess(calls[0], script.index("# Put and verify each tenant's upload marker"))
+        self.assertLess(calls[1], script.index('mariadb-dump --defaults-extra-file='))
+        self.assertLess(calls[1], script.index('cp -a "$site/wp-content"'))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            content = root / "wp-content"
+            uploads = content / "uploads"
+            uploads.mkdir(parents=True)
+            (uploads / "ordinary.txt").write_text("fixture content")
+            sentinel = root / "outside-private-config"
+            sentinel.write_text("outside tenant secret")
+            original_mode = sentinel.stat().st_mode
+            def inspect():
+                with patch("sys.argv", ["fixture", str(content)]):
+                    exec(compile(inspection, "<source inspection>", "exec"), {})
+            # Ordinary files and real directories (including their normal
+            # multi-link directory metadata) remain valid fixture content.
+            inspect()
+            linked = uploads / "linked-private-config"
+            os.link(sentinel, linked)
+            with self.assertRaises(SystemExit):
+                inspect()
+            self.assertEqual(sentinel.read_text(), "outside tenant secret")
+            self.assertEqual(sentinel.stat().st_mode, original_mode)
+            linked.unlink()
+            inspect()
+
+    def test_wordpress_cleanup_drops_only_acknowledged_creates(self):
+        script = Path(__file__).with_name("smoke_wordpress_restore_target.sh").read_text()
+        cleanup = script.split('  TONG_WORDPRESS_RESTORE_CLEANUP_TOKEN="$cleanup_token" python3 <<\'PY\'\n', 1)[1].split("\nPY\n", 1)[0]
+        for database_created, user_created in ((False, False), (True, False), (False, True), (True, True)):
+            with self.subTest(database_created=database_created, user_created=user_created), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                identity = root / "wordpress-restore-identifiers-a.json"
+                identity.write_text(json.dumps({
+                    "database": "tp_wp_a_0123456789abcdef", "user": "tu_wp_a_0123456789abcdef",
+                    "database_created": database_created, "user_created": user_created,
+                    "cleanup_token": "a" * 64,
+                }))
+                identity.chmod(0o600)
+                def fixture_path(value):
+                    return root / os.path.basename(value)
+                # Model the guest's required file mode on Windows too.
+                real_lstat = Path.lstat
+                def private_lstat(path, *args, **kwargs):
+                    info = real_lstat(path, *args, **kwargs)
+                    return SimpleNamespace(st_mode=stat.S_IFREG | 0o600, st_size=info.st_size)
+                with patch.dict(os.environ, {"TONG_WORDPRESS_RESTORE_CLEANUP_TOKEN": "a" * 64}), patch("pathlib.Path", fixture_path), patch.object(Path, "lstat", private_lstat), patch("subprocess.run") as run:
+                    exec(compile(cleanup, "<restore cleanup>", "exec"), {})
+                expected = ""
+                if user_created:
+                    expected += "DROP USER IF EXISTS 'tu_wp_a_0123456789abcdef'@'localhost';\n"
+                if database_created:
+                    expected += "DROP DATABASE IF EXISTS `tp_wp_a_0123456789abcdef`;\n"
+                if expected:
+                    self.assertEqual(run.call_count, 1)
+                    self.assertEqual(run.call_args.kwargs["input"], expected.encode())
+                else:
+                    run.assert_not_called()
+                # Even acknowledged creates from another invocation grant no
+                # authority to this cleanup run.
+                with patch.dict(os.environ, {"TONG_WORDPRESS_RESTORE_CLEANUP_TOKEN": "b" * 64}), patch("pathlib.Path", fixture_path), patch.object(Path, "lstat", private_lstat), patch("subprocess.run") as foreign_run:
+                    with self.assertRaises(SystemExit):
+                        exec(compile(cleanup, "<foreign cleanup>", "exec"), {})
+                    foreign_run.assert_not_called()
+
+    def test_copied_lab_removal_refuses_intermediate_symlink(self):
+        if not hasattr(os, "O_NOFOLLOW") or os.open not in os.supports_dir_fd:
+            self.skipTest("requires Linux no-follow directory descriptors")
+        script = Path(__file__).with_name("smoke_wordpress_backup_source.sh").read_text()
+        removal = script.split("<<'PY_REMOVE_LAB'\n", 1)[1].split("\nPY_REMOVE_LAB\n", 1)[0]
+        for component in ("wp-content", "mu-plugins"):
+            with self.subTest(component=component), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                payload, outside = root / "payload", root / "outside"
+                payload.mkdir()
+                outside.mkdir()
+                sentinel = outside / "tong-lab-isolation.php"
+                sentinel.write_text("unrelated tenant data")
+                if component == "wp-content":
+                    (payload / component).symlink_to(outside, target_is_directory=True)
+                else:
+                    (payload / "wp-content").mkdir()
+                    (payload / "wp-content" / component).symlink_to(outside, target_is_directory=True)
+                with patch("sys.argv", ["fixture", str(payload)]), self.assertRaises(OSError) as error:
+                    exec(compile(removal, "<lab removal>", "exec"), {})
+                self.assertIn(error.exception.errno, (errno.ELOOP, errno.ENOTDIR))
+                self.assertEqual(sentinel.read_text(), "unrelated tenant data")
+
+    def test_copied_lab_removal_unlinks_final_symlink_without_following(self):
+        if not hasattr(os, "O_NOFOLLOW") or os.open not in os.supports_dir_fd:
+            self.skipTest("requires Linux no-follow directory descriptors")
+        script = Path(__file__).with_name("smoke_wordpress_backup_source.sh").read_text()
+        removal = script.split("<<'PY_REMOVE_LAB'\n", 1)[1].split("\nPY_REMOVE_LAB\n", 1)[0]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            payload, outside = root / "payload", root / "outside"
+            plugins = payload / "wp-content" / "mu-plugins"
+            plugins.mkdir(parents=True)
+            outside.mkdir()
+            sentinel = outside / "tong-lab-isolation.php"
+            sentinel.write_text("unrelated tenant data")
+            (plugins / "tong-lab-isolation.php").symlink_to(sentinel)
+            with patch("sys.argv", ["fixture", str(payload)]):
+                exec(compile(removal, "<lab removal>", "exec"), {})
+            self.assertFalse(os.path.lexists(plugins / "tong-lab-isolation.php"))
+            self.assertEqual(sentinel.read_text(), "unrelated tenant data")
+
+    def test_encrypted_database_create_collisions_preserve_unowned_objects(self):
+        bash = shutil.which("bash")
+        if not bash:
+            self.skipTest("requires Bash")
+        script = Path(__file__).with_name("smoke_encrypted_backup_restore.sh").read_text()
+        setup = script[script.index('work="$(mktemp'):script.index("\numask 077\n")]
+        # Only shell functions implement sudo/rm here; no database or guest is used.
+        for failure, expected_drops in ((1, []), (2, ["source"]), (3, ["source", "restore"]), (4, ["user", "source", "restore"])):
+            with self.subTest(failure=failure):
+                prelude = r'''set -Eeuo pipefail
+db_source=source
+db_restore=restore
+db_user=user
+password=fixture
+calls=0
+mktemp() { printf '/unused-private-fixture\n'; }
+rm() { :; }
+sudo() {
+  local sql
+  if [[ "${4:-}" == -e ]]; then sql="$5"; else sql="$(cat)"; fi
+  if [[ "$sql" == DROP* ]]; then
+    case "$sql" in
+      *"'user'"*) printf 'user\n' ;;
+      *'`source`'*) printf 'source\n' ;;
+      *'`restore`'*) printf 'restore\n' ;;
+    esac
+    return 0
+  fi
+  calls=$((calls + 1))
+  [[ "$calls" != "$FAIL_CREATE" ]]
+}
+'''
+                # Cleanup suppresses command output; redirect only the mocked
+                # sudo output to a dedicated descriptor for ownership assertions.
+                prelude = prelude.replace("printf 'user\\n'", "printf 'user\\n' >&3").replace("printf 'source\\n'", "printf 'source\\n' >&3").replace("printf 'restore\\n'", "printf 'restore\\n' >&3")
+                # FD 3 is bound by Bash, avoiding inherited host descriptors.
+                result = subprocess.run([bash, "-c", "exec 3>&1\n" + prelude + setup], env={**os.environ, "FAIL_CREATE": str(failure)}, capture_output=True, text=True, timeout=10)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout.splitlines(), expected_drops)
 
 
 if __name__ == "__main__":

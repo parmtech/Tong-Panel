@@ -1,13 +1,149 @@
 """Dependency-free SQLite schema validation (python3 -m unittest discover -s db -p 'test_*.py')."""
 import pathlib
+import re
 import sqlite3
 import tempfile
 import unittest
 
-MIGRATIONS = sorted((pathlib.Path(__file__).parents[1] / "internal" / "database" / "migrations").glob("[0-9][0-9][0-9][0-9]_*.sql"))
+
+def registered_migration_names(source):
+    """Read the SchemaVersion and literal filename map used by the Go loader."""
+
+    def mask_noncode(match):
+        token = match.group()
+        if token.startswith("/"):
+            return "\n" if "\n" in token else " "
+        if token.startswith("`"):
+            return "``"
+        return token
+
+    # Commented code and multiline raw string literals cannot declare a registry.
+    source = re.sub(
+        r"""//[^\n]*|/\*.*?\*/|`[^`]*`|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'""",
+        mask_noncode, source, flags=re.DOTALL,
+    )
+    versions = re.findall(r"^const[ \t]+SchemaVersion[ \t]*=[ \t]*([1-9][0-9]*)[ \t]*$", source, re.M)
+    bodies = re.findall(
+        r"^func applyNextMigration\([^\n]*\) \(bool, error\) \{\n(.*?)^}", source, re.M | re.S,
+    )
+    if len(versions) != 1 or len(bodies) != 1:
+        raise ValueError("cannot read Go SchemaVersion or applyNextMigration")
+    registries = re.findall(
+        r'^[ \t]*next := version \+ 1\s+'
+        r'name := fmt\.Sprintf\("migrations/%04d_%s\.sql",\s*next,\s*'
+        r'map\[int\]string\{([^{}]*)\}\[next\]\)\s+'
+        r'script, err := migrations\.ReadFile\(name\)[ \t]*$',
+        bodies[0], re.M,
+    )
+    if len(registries) != 1:
+        raise ValueError("unrecognized Go migration filename registry")
+    entries = []
+    for item in registries[0].strip().removesuffix(",").split(","):
+        entry = re.fullmatch(r'([1-9][0-9]*)\s*:\s*"([a-zA-Z0-9_-]+)"', item.strip())
+        if entry is None:
+            raise ValueError(f"unrecognized Go migration registry entry: {item.strip()}")
+        entries.append((int(entry[1]), entry[2]))
+    entries.sort()
+    if len(entries) != int(versions[0]) or any(number != i for i, (number, _) in enumerate(entries, 1)):
+        raise ValueError("Go migration registry must contain every version from 1 through SchemaVersion exactly once")
+    return [f"{number:04d}_{name}.sql" for number, name in entries]
+
+
+def ordered_migrations(paths, registered_names):
+    migrations = sorted((path for path in paths if path.name.endswith(".sql")), key=lambda path: path.name)
+    if not migrations:
+        raise ValueError("expected SQLite migration 0001, found no SQL files")
+    for version, migration in enumerate(migrations, start=1):
+        if not migration.name.startswith(f"{version:04d}_"):
+            raise ValueError(f"expected SQLite migration {version:04d}, found {migration.name}")
+    actual = {migration.name for migration in migrations}
+    registered = set(registered_names)
+    if actual != registered:
+        raise ValueError(
+            "SQLite migration filenames differ from Go registry: "
+            f"missing {sorted(registered - actual)}, unexpected {sorted(actual - registered)}"
+        )
+    return migrations
+
+
+class MigrationNumberingTests(unittest.TestCase):
+    names = ["0001_first.sql", "0002_second.sql"]
+
+    def test_rejects_empty_inventory(self):
+        with self.assertRaisesRegex(ValueError, "expected SQLite migration 0001"):
+            ordered_migrations([], self.names)
+
+    def test_rejects_gap(self):
+        paths = [pathlib.Path("0001_first.sql"), pathlib.Path("0003_third.sql")]
+        with self.assertRaisesRegex(ValueError, r"expected SQLite migration 0002, found 0003_third\.sql"):
+            ordered_migrations(paths, self.names)
+
+    def test_rejects_duplicate_number(self):
+        paths = [pathlib.Path("0001_first.sql"), pathlib.Path("0001_second.sql")]
+        with self.assertRaisesRegex(ValueError, r"expected SQLite migration 0002, found 0001_second\.sql"):
+            ordered_migrations(paths, self.names)
+
+    def test_rejects_unregistered_fifteenth_migration(self):
+        names = [f"{version:04d}_step.sql" for version in range(1, 15)]
+        paths = [pathlib.Path(name) for name in [*names, "0015_extra.sql"]]
+        with self.assertRaisesRegex(ValueError, r"unexpected \['0015_extra\.sql'\]"):
+            ordered_migrations(paths, names)
+
+    def test_rejects_renamed_migration(self):
+        for renamed in ("0002_renamed.sql", "0002_SECOND.sql"):
+            paths = [pathlib.Path("0001_first.sql"), pathlib.Path(renamed)]
+            expected = rf"missing \['0002_second\.sql'\], unexpected \['{re.escape(renamed)}'\]"
+            with self.subTest(renamed=renamed), self.assertRaisesRegex(ValueError, expected):
+                ordered_migrations(paths, self.names)
+
+    def test_uses_only_exact_lowercase_sql_extension(self):
+        paths = [pathlib.Path(name) for name in ["0003_extra.SQL", *reversed(self.names)]]
+        self.assertEqual([p.name for p in ordered_migrations(paths, self.names)], self.names)
+        with self.assertRaisesRegex(ValueError, r"missing \['0002_second\.sql'\]"):
+            ordered_migrations([pathlib.Path("0001_first.sql"), pathlib.Path("0002_second.SQL")], self.names)
+
+
+class GoMigrationRegistryTests(unittest.TestCase):
+    loader = '''const SchemaVersion = 2
+func applyNextMigration() (bool, error) {
+    next := version + 1
+    name := fmt.Sprintf("migrations/%04d_%s.sql", next, map[int]string{1: "first", 2: "second"}[next])
+    script, err := migrations.ReadFile(name)
+}
+'''
+
+    def test_reads_exact_registered_names(self):
+        self.assertEqual(registered_migration_names(self.loader), ["0001_first.sql", "0002_second.sql"])
+
+    def test_rejects_registry_version_drift(self):
+        for source in (
+            self.loader.replace("SchemaVersion = 2", "SchemaVersion = 3"),
+            self.loader.replace('2: "second"', '1: "second"'),
+            self.loader.replace('2: "second"', '3: "second"'),
+        ):
+            with self.subTest(source=source), self.assertRaisesRegex(ValueError, "through SchemaVersion"):
+                registered_migration_names(source)
+
+    def test_rejects_unrecognized_registry_syntax(self):
+        for source in (
+            self.loader.replace("SchemaVersion = 2", "SchemaVersion = 1 + 1"),
+            self.loader.replace('2: "second"', "2: computedName"),
+            self.loader.replace('2: "second"', '2: "second", 3: computedName'),
+            self.loader.replace('map[int]string{1: "first", 2: "second"}', "otherRegistry"),
+            "/*\n" + self.loader + "*/\n",
+            "const example = `\n" + self.loader + "`\n",
+        ):
+            with self.subTest(source=source), self.assertRaises(ValueError):
+                registered_migration_names(source)
 
 
 class SchemaTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        database = pathlib.Path(__file__).parents[1] / "internal" / "database"
+        registered = registered_migration_names((database / "database.go").read_text(encoding="utf-8"))
+        cls.migrations = ordered_migrations((database / "migrations").iterdir(), registered)
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -15,7 +151,7 @@ class SchemaTests(unittest.TestCase):
         self.con = sqlite3.connect(self.path)
         self.addCleanup(lambda: self.con.close())
         self.con.execute("PRAGMA foreign_keys = ON")
-        for version, migration in enumerate(MIGRATIONS, start=1):
+        for version, migration in enumerate(self.migrations, start=1):
             self.con.executescript(migration.read_text())
             self.con.execute(f"PRAGMA user_version={version}")
         self.con.execute("INSERT INTO tenants(id,name) VALUES('a','A'),('b','B')")
@@ -24,7 +160,7 @@ class SchemaTests(unittest.TestCase):
         self.con.commit()
 
     def test_schema_and_persistent_reopen(self):
-        self.assertEqual(self.con.execute("PRAGMA user_version").fetchone()[0], len(MIGRATIONS))
+        self.assertEqual(self.con.execute("PRAGMA user_version").fetchone()[0], len(self.migrations))
         self.con.close()
         self.con = sqlite3.connect(self.path)
         self.con.execute("PRAGMA foreign_keys=ON")

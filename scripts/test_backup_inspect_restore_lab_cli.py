@@ -1,5 +1,4 @@
 """Synthetic non-root Linux inventory process checks under private /tmp only."""
-import fcntl
 import os
 from pathlib import Path
 import subprocess
@@ -10,6 +9,8 @@ import tempfile
 def main():
     if len(sys.argv) != 2 or not sys.platform.startswith("linux") or os.geteuid() == 0:
         raise SystemExit("requires one tongbackup executable on non-root Linux")
+    import fcntl
+
     binary = str(Path(sys.argv[1]).resolve(strict=True))
     marker = b"synthetic-stage-payload-secret"
     with tempfile.TemporaryDirectory(prefix="tong-inspect-cli-", dir="/tmp") as temporary:

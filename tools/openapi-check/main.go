@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/getkin/kin-openapi/openapi3filter"
@@ -78,7 +79,7 @@ func internalReferences(value any) bool {
 }
 
 func loadContract(ctx context.Context, data []byte) (*openapi3.T, error) {
-	if rejectDuplicateContractMembers(data) != nil {
+	if !utf8.Valid(data) || rejectDuplicateContractMembers(data) != nil {
 		return nil, errors.New("contract must be JSON with internal references only")
 	}
 	var raw any
@@ -180,7 +181,7 @@ func scanContractJSONValue(decoder *json.Decoder) error {
 
 func decodeReport(data []byte) (contractReport, error) {
 	var report contractReport
-	if err := rejectDuplicateJSONMembers(data); err != nil {
+	if !utf8.Valid(data) || rejectDuplicateJSONMembers(data) != nil {
 		return report, errors.New("handler report is invalid")
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
@@ -194,7 +195,10 @@ func decodeReport(data []byte) (contractReport, error) {
 	return report, nil
 }
 
-const maxJSONMembers = 16
+const (
+	maxJSONMembers = 16
+	maxJSONDepth   = 64
+)
 
 // rejectDuplicateJSONMembers scans the complete first JSON value before typed
 // decoding. Case folding is deliberately as strict as encoding/json's
@@ -206,9 +210,6 @@ func rejectDuplicateJSONMembers(data []byte) error {
 }
 
 func scanJSONValue(decoder *json.Decoder, depth int) error {
-	if depth > 64 {
-		return errors.New("handler report nesting exceeds limit")
-	}
 	token, err := decoder.Token()
 	if err != nil {
 		return err
@@ -216,6 +217,9 @@ func scanJSONValue(decoder *json.Decoder, depth int) error {
 	delimiter, ok := token.(json.Delim)
 	if !ok {
 		return nil
+	}
+	if depth >= maxJSONDepth {
+		return errors.New("handler report nesting exceeds limit")
 	}
 	switch delimiter {
 	case '{':

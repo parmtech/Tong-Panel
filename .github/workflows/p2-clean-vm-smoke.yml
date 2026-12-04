@@ -11,9 +11,16 @@ on:
       - 'internal/files/**'
       - 'internal/api/**'
       - 'internal/backups/**'
+      - 'internal/auth/**'
+      - 'internal/database/**'
+      - 'internal/jobs/**'
+      - 'internal/rbac/**'
+      - 'internal/preflight/**'
+      - 'internal/supportbundle/**'
       - 'internal/sites/**'
       - 'LICENSE'
       - 'scripts/smoke_p1.py'
+      - 'scripts/smoke_environment.py'
       - 'scripts/verify_vm_image_checksum.sh'
       - 'scripts/test_verify_vm_image_checksum.sh'
       - 'scripts/clean_vm_smoke.sh'
@@ -31,6 +38,7 @@ on:
       - 'scripts/verify_dev_deb.py'
       - 'scripts/test_verify_dev_deb.py'
       - 'scripts/p2_package_install_vm.sh'
+      - 'scripts/test_p2_package_lifecycle.py'
       - 'scripts/smoke_mariadb_isolation.sh'
       - 'scripts/smoke_encrypted_backup_restore.sh'
       - 'scripts/test_backup_verify_cli.py'
@@ -82,6 +90,8 @@ jobs:
         run: bash scripts/test_vm_startup_transport.sh
       - name: Test dpkg lab CI guard
         run: python3 -m unittest discover -s scripts -p 'test_run_dpkg_labs.py' -v
+      - name: Test package lifecycle assertions fail closed
+        run: python3 scripts/test_p2_package_lifecycle.py -v
       - name: Verify isolated dpkg failure and explicit recovery semantics
         run: python3 scripts/run_dpkg_labs.py failure
         env:

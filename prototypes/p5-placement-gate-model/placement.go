@@ -3,6 +3,8 @@
 package placementmodel
 
 import (
+	"maps"
+	"slices"
 	"strings"
 	"time"
 )
@@ -63,8 +65,9 @@ func CanPlace(job Job, node Node, now time.Time) bool {
 	return true
 }
 
-// SelectNode returns the lexicographically smallest eligible node ID. It
-// requires fresh inventory, exact environment and label matches, known
+// SelectNode returns the eligible node with the lexicographically smallest ID.
+// Its labels and maintenance windows are snapshots of the supplied inventory.
+// It requires fresh inventory, exact environment and label matches, known
 // sufficient abstract capacity, and maintenance eligibility. Invalid or
 // wildcard constraints, non-positive requests, blank/duplicate node IDs fail
 // closed. This is a candidate deterministic rule only: it does not reserve
@@ -98,6 +101,8 @@ func SelectNode(request PlacementRequest, nodes []Node, now time.Time) (Node, bo
 			found = true
 		}
 	}
+	selected.Labels = maps.Clone(selected.Labels)
+	selected.Maintenance = slices.Clone(selected.Maintenance)
 	return selected, found
 }
 

@@ -77,11 +77,45 @@ func TestConcurrentDuplicate(t *testing.T) {
 	}
 }
 func TestCorruptStoreFailsClosed(t *testing.T) {
-	p := filepath.Join(t.TempDir(), "q.json")
-	if err := os.WriteFile(p, []byte("not-json"), 0600); err != nil {
+	for _, tc := range []struct{ name, contents string }{
+		{"malformed JSON", "not-json"},
+		{"null", "null"},
+		{"whitespace-padded null", " \r\n\tnull\t \n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "jobs.json")
+			if err := os.WriteFile(path, []byte(tc.contents), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if store, err := Open(path); err == nil || store != nil {
+				t.Errorf("corrupt journal returned store %v and error %v", store, err)
+			}
+			contents, err := os.ReadFile(path)
+			if err != nil || string(contents) != tc.contents {
+				t.Fatalf("journal after failed open = %q, error = %v", contents, err)
+			}
+		})
+	}
+}
+
+func TestOpenEmptyAndMissingJournal(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "jobs.json")
+	checkEmpty := func() {
+		t.Helper()
+		store, err := Open(path)
+		if err != nil || store == nil {
+			t.Fatalf("empty journal returned store %v and error %v", store, err)
+		}
+		if jobs := store.List("fixture"); len(jobs) != 0 {
+			t.Fatalf("empty journal returned %d jobs", len(jobs))
+		}
+	}
+	checkEmpty()
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("opening the missing journal changed the path: %v", err)
+	}
+	if err := os.WriteFile(path, []byte("[]"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Open(p); err == nil {
-		t.Fatal("bad journal accepted")
-	}
+	checkEmpty()
 }

@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 const stagedFilePattern = ".tong-backup-stage-*"
@@ -31,15 +32,24 @@ func DecryptFile(path string, src io.Reader, tenantID string, wrappingKey []byte
 	})
 }
 
+// ValidateOutputPath rejects paths that cannot name a backup output file.
+// It checks only path syntax and does not access the filesystem.
+func ValidateOutputPath(path string) error {
+	_, base := filepath.Split(path)
+	if base == "" || base == "." || base == ".." || strings.ContainsRune(path, 0) {
+		return ErrInvalidBackup
+	}
+	return nil
+}
+
 func stageAndPublish(path string, write func(io.Writer) error) error {
-	if path == "" || write == nil {
+	if err := ValidateOutputPath(path); err != nil {
+		return err
+	}
+	if write == nil {
 		return ErrInvalidBackup
 	}
 	path = filepath.Clean(path)
-	base := filepath.Base(path)
-	if base == "." || base == string(filepath.Separator) || base == "" {
-		return ErrInvalidBackup
-	}
 	dir := filepath.Dir(path)
 	info, err := os.Lstat(dir)
 	if err != nil {

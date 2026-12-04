@@ -141,6 +141,34 @@ class FirewallRecoveryModelTests(unittest.TestCase):
 
         self.assertEqual(model.to_state(), pending_state)
 
+    def test_delayed_verification_cannot_finish_a_newer_transaction(self) -> None:
+        model = RecoveryModel(self.initial)
+        passed = ProbeResult(established_session_survives=True, fresh_connection_succeeds=True)
+        failed = ProbeResult(established_session_survives=True, fresh_connection_succeeds=False)
+
+        model.apply_candidate("change-a", (ADMIN_PATH, "symbolic:first-service"))
+        self.assertEqual(
+            model.verify("change-a", passed, operator_confirmed=True), TransactionStatus.COMMITTED
+        )
+        newer_rules = (ADMIN_PATH, "symbolic:second-service")
+        model.apply_candidate("change-b", newer_rules)
+        pending_state = model.to_state()
+        self.assertEqual(model.journal.transaction_id, "change-b")
+        self.assertEqual(model.journal.status, TransactionStatus.PENDING)
+
+        for outcome, probe in (("would commit", passed), ("would roll back", failed)):
+            with self.subTest(outcome=outcome):
+                with self.assertRaisesRegex(ValueError, "transaction is not pending verification"):
+                    model.verify("change-a", probe, operator_confirmed=True)
+                self.assertEqual(model.to_state(), pending_state)
+
+        self.assertEqual(
+            model.verify("change-b", passed, operator_confirmed=True), TransactionStatus.COMMITTED
+        )
+        self.assertEqual(model.journal.transaction_id, "change-b")
+        self.assertEqual(model.journal.status, TransactionStatus.COMMITTED)
+        self.assertEqual(model.active_rules, newer_rules)
+
     def test_status_only_change_cannot_commit_pending_snapshot(self) -> None:
         model = RecoveryModel(self.initial)
         model.apply_candidate("unverified-change", (SITE_PATH, BLOCKED_ADMIN_PATH))

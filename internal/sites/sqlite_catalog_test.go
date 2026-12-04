@@ -3,6 +3,7 @@ package sites
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -141,6 +142,63 @@ func TestCatalogConcurrentCrossTenantDomainClaimHasSingleWinner(t *testing.T) {
 	}
 	if success != 1 || conflict != 1 {
 		t.Fatalf("successes=%d conflicts=%d, want one each", success, conflict)
+	}
+}
+
+func TestCatalogAddAliasDomainLimit(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "panel.db")
+	catalog := openCatalog(t, path)
+	spec := SiteSpec{TenantID: "tenant-a", SiteID: "site-a", PrimaryDomain: "primary.example.test", DocumentRoot: "sites/site-a/public"}
+	for i := range MaxAliases - 1 {
+		spec.Aliases = append(spec.Aliases, fmt.Sprintf("alias-%d.example.test", i))
+	}
+	if err := catalog.Create(ctx, spec); err != nil {
+		t.Fatal(err)
+	}
+	for _, other := range []SiteSpec{
+		{TenantID: "tenant-b", SiteID: "site-a", PrimaryDomain: "tenant-b.test", Aliases: []string{"www.tenant-b.test"}, DocumentRoot: "sites/site-a/public"},
+		{TenantID: "tenant-a", SiteID: "site-b", PrimaryDomain: "site-b.test", Aliases: []string{"www.site-b.test"}, DocumentRoot: "sites/site-b/public"},
+	} {
+		if err := catalog.Create(ctx, other); err != nil {
+			t.Fatal(err)
+		}
+	}
+	peerDB, err := database.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer peerDB.Close()
+	peer, err := NewCatalog(peerDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := make(chan struct{})
+	results := make(chan error, 2)
+	for i, writer := range []*Catalog{catalog, peer} {
+		go func() {
+			<-start
+			_, err := writer.AddAliasDomain(ctx, spec.TenantID, spec.SiteID, fmt.Sprintf("last-%d.example.test", i))
+			results <- err
+		}()
+	}
+	close(start)
+	added, denied := <-results, <-results
+	if denied == nil {
+		added, denied = denied, added
+	}
+	if added != nil || !errors.Is(denied, ErrInvalidSpec) {
+		t.Fatalf("two connections adding the final alias: got %v and %v, want success and ErrInvalidSpec", added, denied)
+	}
+	if _, err := catalog.AddAliasDomain(ctx, spec.TenantID, spec.SiteID, "overflow.example.test"); !errors.Is(err, ErrInvalidSpec) {
+		t.Fatalf("add alias beyond limit: got %v, want ErrInvalidSpec", err)
+	}
+	if _, err := catalog.AddAliasDomain(ctx, spec.TenantID, spec.SiteID, spec.Aliases[0]); !errors.Is(err, ErrDomainClaimed) {
+		t.Fatalf("duplicate alias at limit: got %v, want ErrDomainClaimed", err)
+	}
+	record, err := catalog.Get(ctx, spec.TenantID, spec.SiteID)
+	if err != nil || len(record.Domains) != MaxAliases+1 {
+		t.Fatalf("after rejection: domains=%d err=%v, want primary and %d aliases", len(record.Domains), err, MaxAliases)
 	}
 }
 

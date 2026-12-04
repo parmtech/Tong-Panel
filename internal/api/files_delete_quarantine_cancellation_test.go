@@ -4,7 +4,6 @@ package api
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -13,8 +12,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-
-	"github.com/parmtech/tong-panel/internal/auth"
 )
 
 // Check the actual on-disk boundary at each existing cancellation check, rather
@@ -107,10 +104,7 @@ func TestFilesDeleteCancellationAfterQuarantineRestoresEntryAndQuota(t *testing.
 	}
 	s.Files = removal
 	req := httptest.NewRequest(http.MethodDelete, "https://panel.test/api/v1/files/content?path="+name, nil).WithContext(ctx)
-	req.TLS = &tls.ConnectionState{}
-	req.AddCookie(&http.Cookie{Name: auth.BrowserCookieName, Value: token})
-	req.Header.Set("X-CSRF-Token", csrf)
-	req.Header.Set("Origin", "https://panel.test")
+	req.Header.Set("Authorization", "Bearer "+secret)
 	rec := httptest.NewRecorder()
 	response := &trackingResponseWriter{ResponseWriter: rec}
 	s.Handler().ServeHTTP(response, req)

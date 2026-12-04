@@ -2,6 +2,8 @@
 // It is an offline design prototype and is not used by Tong Panel runtime code.
 package capabilitymodel
 
+import "strings"
+
 // Grant is a trusted policy snapshot supplied by a hypothetical policy engine.
 // Plugin code must never be allowed to construct or modify this value.
 type Grant struct {
@@ -24,8 +26,7 @@ type Request struct {
 }
 
 // Allows grants access only when every binding matches and is concrete.
-// Empty fields and the wildcard sentinel are denied; this prototype has no
-// global or wildcard capability mode.
+// It rejects blank fields and the wildcard sentinel.
 func Allows(grant Grant, request Request) bool {
 	if !grant.Enabled {
 		return false
@@ -46,5 +47,5 @@ func Allows(grant Grant, request Request) bool {
 }
 
 func concrete(value string) bool {
-	return value != "" && value != "*"
+	return strings.TrimSpace(value) != "" && value != "*"
 }

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from enum import Enum
 
 
@@ -117,9 +117,9 @@ class ActivationStore:
         *,
         failure: InjectedActivationFailure | None = None,
     ) -> ActiveBundle:
-        """Validate a candidate, then activate or inject one synthetic failure.
+        """Return the known active bundle on exact replay, or attempt a pointer swap.
 
-        ``BEFORE_ACTIVATION`` is a known inactive result for this candidate and
+        For a new bundle, ``BEFORE_ACTIVATION`` is a known inactive result and
         leaves the prior pointer and known active bundle unchanged. An
         acknowledgment lost after the pointer swap sets a reconciliation state;
         callers cannot observe an active bundle or retry until exact read-back.
@@ -133,6 +133,12 @@ class ActivationStore:
             raise RestoreContractError("failure must be an injected activation failpoint")
 
         complete_bundle = _validated_bundle(candidate)
+        if self._active is not None and complete_bundle == self._active:
+            self._last_outcome = ActivationOutcome(
+                candidate=self._active,
+                state=ActivationState.ACTIVE,
+            )
+            return self._active
 
         if failure is InjectedActivationFailure.BEFORE_ACTIVATION:
             self._last_outcome = ActivationOutcome(
@@ -174,6 +180,13 @@ class ActivationStore:
                 "read-back does not exactly match the unresolved pointer"
             )
         try:
+            _require_read_back_fields(read_back)
+            if type(read_back.identity) is BundleIdentity:
+                _require_read_back_fields(read_back.identity)
+                if isinstance(read_back.components, tuple):
+                    for record in read_back.components:
+                        if type(record) is ComponentRecord:
+                            _require_read_back_fields(record)
             validated_read_back = _validated_bundle(
                 RestoreCandidate(read_back.identity, read_back.components)
             )
@@ -181,7 +194,12 @@ class ActivationStore:
             raise ActivationOutcomeUnresolved(
                 "read-back contains an invalid bundle identity or component"
             ) from exc
-        if validated_read_back != self._pending or validated_read_back != self._pointer:
+        # Activation can reorder candidate input. A pointer observation must preserve the stored order.
+        if (
+            tuple(read_back.components) != validated_read_back.components
+            or validated_read_back != self._pending
+            or validated_read_back != self._pointer
+        ):
             raise ActivationOutcomeUnresolved(
                 "read-back does not exactly match the unresolved pointer"
             )
@@ -193,6 +211,13 @@ class ActivationStore:
             state=ActivationState.ACTIVE,
         )
         return self._active
+
+
+def _require_read_back_fields(record: ActiveBundle | BundleIdentity | ComponentRecord) -> None:
+    populated = vars(record)
+    for field in fields(record):
+        if field.name not in populated:
+            raise RestoreContractError(f"read-back is missing {type(record).__name__}.{field.name}")
 
 
 def _validate_identity(identity: object, *, label: str) -> BundleIdentity:

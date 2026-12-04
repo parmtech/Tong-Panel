@@ -147,7 +147,12 @@ func TestJobsBrowserFixture(t *testing.T) {
 		}
 		tokens[principal.UserID] = token
 	}
-	primary := httptest.NewTLSServer(publicHandler(&api.Server{Sessions: sessions, SQLJobs: queue, SiteCatalog: catalog}))
+	primary := httptest.NewTLSServer(publicHandler(&api.Server{
+		Sessions:         sessions,
+		SQLJobs:          queue,
+		SiteCatalog:      catalog,
+		SiteHostingPaths: &sites.HostingPaths{TenantRoot: "/fixture/tong", PHPSocketRoot: "/fixture/php"},
+	}))
 	defer primary.Close()
 	unconfigured := httptest.NewTLSServer(publicHandler(&api.Server{}))
 	defer unconfigured.Close()

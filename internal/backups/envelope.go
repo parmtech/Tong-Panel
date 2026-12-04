@@ -47,6 +47,20 @@ func (o Options) normalized() (Options, error) {
 	return o, nil
 }
 
+// ValidateTenantID checks the tenant identifier bound into a backup envelope.
+func ValidateTenantID(tenantID string) error {
+	if len(tenantID) == 0 || len(tenantID) > 128 {
+		return ErrInvalidTenant
+	}
+	for _, c := range []byte(tenantID) {
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+			(c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.') {
+			return ErrInvalidTenant
+		}
+	}
+	return nil
+}
+
 func validateInputs(dst io.Writer, src io.Reader, tenantID string, wrappingKey []byte, options Options) (Options, error) {
 	if dst == nil || src == nil {
 		return Options{}, ErrInvalidBackup
@@ -54,14 +68,8 @@ func validateInputs(dst io.Writer, src io.Reader, tenantID string, wrappingKey [
 	if len(wrappingKey) != 32 {
 		return Options{}, ErrInvalidKey
 	}
-	if len(tenantID) == 0 || len(tenantID) > 128 {
-		return Options{}, ErrInvalidTenant
-	}
-	for _, c := range []byte(tenantID) {
-		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-			(c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.') {
-			return Options{}, ErrInvalidTenant
-		}
+	if err := ValidateTenantID(tenantID); err != nil {
+		return Options{}, err
 	}
 	return options.normalized()
 }

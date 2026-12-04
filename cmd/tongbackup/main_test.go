@@ -182,12 +182,170 @@ func TestVerifyCommandDoesNotPublishOrPrintPlaintext(t *testing.T) {
 }
 
 func TestVerifyArgumentShapeIsStrictBeforeIO(t *testing.T) {
-	for _, args := range [][]string{{}, {"--tenant", "t"}, {"--tenant", "t", "--key-file", "k", "--tenant", "other"}, {"--tenant=t", "--key-file=k", "--output="}, {"--tenant=t", "--key-file=k", "extra"}, {"--tenant=", "--key-file=k"}} {
+	for _, args := range [][]string{{}, {"--tenant", "t"}, {"--tenant", "t", "--key-file", "k", "--tenant", "other"}, {"--tenant=t", "--key-file=k", "--output="}, {"--tenant=t", "--key-file=k", "extra"}, {"--tenant=t", "--key-file="}} {
 		if err := run(append([]string{"verify"}, args...), nil, &bytes.Buffer{}, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "exactly one") {
 			t.Fatalf("args %v: %v", args, err)
 		}
 	}
 	if !validVerifyFlags([]string{"--tenant=t", "-key-file=k"}) {
 		t.Fatal("valid explicit flags rejected")
+	}
+}
+
+type observedBackupStdin struct {
+	read bool
+}
+
+func (r *observedBackupStdin) Read([]byte) (int, error) {
+	r.read = true
+	return 0, errors.New("unexpected backup input read")
+}
+
+func TestBackupRejectsInvalidOutputBeforeKeyIO(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "reports", "subdir"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	previousDir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chdir(previousDir); err != nil {
+			t.Error(err)
+		}
+	})
+	validKey := filepath.Join(dir, "valid.key")
+	if err := os.WriteFile(validKey, bytes.Repeat([]byte{0x43}, 32), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	badKey := filepath.Join(dir, "short.key")
+	if err := os.WriteFile(badKey, []byte("short"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	missingKey := filepath.Join(dir, "missing.key")
+	for _, operation := range []string{"encrypt", "decrypt", "rotate"} {
+		for _, keys := range []struct {
+			name   string
+			newKey string
+			oldKey string
+		}{
+			{"missing new key", missingKey, validKey},
+			{"bad new key", badKey, validKey},
+			{"missing old key", validKey, missingKey},
+			{"bad old key", validKey, badKey},
+		} {
+			t.Run(operation+"/"+keys.name, func(t *testing.T) {
+				for _, output := range []string{"..", "reports/subdir/..", "dest/.", "dest/", "bad\x00name", "bad\x00dir/backup"} {
+					args := []string{operation, "--tenant=tenant-a", "--output=" + output, "--key-file", keys.newKey}
+					if operation == "rotate" {
+						args = append(args, "--old-key-file", keys.oldKey)
+					}
+					var stdin observedBackupStdin
+					err := run(args, &stdin, &bytes.Buffer{}, &bytes.Buffer{})
+					if !errors.Is(err, backups.ErrInvalidBackup) {
+						t.Errorf("output %q: error = %v, want ErrInvalidBackup before accessing either key", output, err)
+					}
+					if stdin.read {
+						t.Errorf("output %q: command read stdin", output)
+					}
+				}
+			})
+		}
+		t.Run(operation+"/valid relative output", func(t *testing.T) {
+			args := []string{operation, "--tenant=tenant-a", "--output=../backup.tpbk", "--key-file", missingKey}
+			if operation == "rotate" {
+				args = append(args, "--old-key-file", missingKey)
+			}
+			var stdin observedBackupStdin
+			err := run(args, &stdin, &bytes.Buffer{}, &bytes.Buffer{})
+			if err == nil || errors.Is(err, backups.ErrInvalidBackup) {
+				t.Errorf("valid relative output error = %v, want key-file error", err)
+			}
+			if stdin.read {
+				t.Error("command read stdin before key-file error")
+			}
+		})
+	}
+	if _, err := os.Lstat("dest"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("directory-only output created a destination: %v", err)
+	}
+}
+
+func TestBackupRejectsInvalidTenantBeforeIO(t *testing.T) {
+	for _, operation := range []string{"encrypt", "decrypt", "rotate", "verify", "verify-site"} {
+		t.Run(operation, func(t *testing.T) {
+			dir := t.TempDir()
+			args := []string{operation, "--key-file", filepath.Join(dir, "missing.key")}
+			if operation != "verify" && operation != "verify-site" {
+				args = append(args, "--output", filepath.Join(dir, "output"))
+			}
+			if operation == "rotate" {
+				args = append(args, "--old-key-file", filepath.Join(dir, "missing-old.key"))
+			}
+			for _, tenant := range []string{"", " ", "tenant/a", strings.Repeat("a", 129)} {
+				var stdin observedBackupStdin
+				var stdout, stderr bytes.Buffer
+				err := run(append(args, "--tenant="+tenant), &stdin, &stdout, &stderr)
+				if !errors.Is(err, backups.ErrInvalidTenant) {
+					t.Errorf("tenant %q: run() error = %v, want ErrInvalidTenant", tenant, err)
+				}
+				if stdin.read {
+					t.Errorf("tenant %q: command read stdin", tenant)
+				}
+				if stdout.Len() != 0 || stderr.Len() != 0 {
+					t.Errorf("tenant %q: command wrote to stdout or stderr", tenant)
+				}
+				entries, err := os.ReadDir(dir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(entries) != 0 {
+					t.Errorf("tenant %q left files in the output directory: %v", tenant, entries)
+				}
+			}
+		})
+	}
+}
+
+func TestBackupArgumentErrorsBeforeIO(t *testing.T) {
+	const oldKeyOnlyForRotate = "old-key-file is only valid for rotate"
+	for _, tc := range []struct {
+		name      string
+		operation string
+		extraArgs []string
+		wantError string
+	}{
+		{"unknown operation", "unknown", nil, "operation must be encrypt, decrypt, rotate, verify, verify-site, export-site, restore-site-lab, or inspect-restore-lab"},
+		{"encrypt with old key", "encrypt", []string{"--old-key-file", "old.key"}, oldKeyOnlyForRotate},
+		{"decrypt with old key", "decrypt", []string{"--old-key-file", "old.key"}, oldKeyOnlyForRotate},
+		{"encrypt with empty old key flag", "encrypt", []string{"--old-key-file="}, oldKeyOnlyForRotate},
+		{"decrypt with empty old key flag", "decrypt", []string{"--old-key-file="}, oldKeyOnlyForRotate},
+		{"rotate without old key", "rotate", nil, "old-key-file is required for rotate"},
+		{"rotate with empty old key", "rotate", []string{"--old-key-file="}, "old-key-file is required for rotate"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			output := filepath.Join(dir, "output")
+			args := []string{tc.operation, "--tenant", "tenant-a", "--key-file", filepath.Join(dir, "missing.key"), "--output", output}
+			var stdin observedBackupStdin
+			var stdout, stderr bytes.Buffer
+			err := run(append(args, tc.extraArgs...), &stdin, &stdout, &stderr)
+			if err == nil || err.Error() != tc.wantError {
+				t.Errorf("run() error = %v, want %q", err, tc.wantError)
+			}
+			if stdin.read {
+				t.Error("invalid arguments read stdin")
+			}
+			if stdout.Len() != 0 || stderr.Len() != 0 {
+				t.Error("invalid arguments wrote to stdout or stderr")
+			}
+			if _, err := os.Lstat(output); !os.IsNotExist(err) {
+				t.Errorf("output Lstat error = %v, want absent output", err)
+			}
+		})
 	}
 }

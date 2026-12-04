@@ -1,15 +1,18 @@
 import base64
 import copy
+from contextlib import redirect_stderr, redirect_stdout
 import hashlib
+from io import StringIO
 import json
 from pathlib import Path
 import stat
+import subprocess
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from verify_binary_sbom import InvalidSBOM, unique_pairs, verify_document, verify_files
+from verify_binary_sbom import InvalidSBOM, main, unique_pairs, verify_document, verify_files
 
 
 class BinarySBOMTests(unittest.TestCase):
@@ -54,6 +57,17 @@ class BinarySBOMTests(unittest.TestCase):
 
     def test_accepts_complete_binary_inventory(self):
         self.verify()
+        self.document["dependencies"][1]["dependsOn"] = []
+        self.verify()
+        self.document["metadata"]["component"]["components"] = []
+        self.verify()
+
+    def test_rejects_invalid_document_versions(self):
+        for spelling in ("true", "1.0", "1e0", '"1"', "2"):
+            document = copy.deepcopy(self.document)
+            document["version"] = json.loads(spelling)
+            with self.subTest(version=spelling), self.assertRaisesRegex(InvalidSBOM, "unexpected document version"):
+                self.verify(document=document)
 
     def test_rejects_changed_binary_and_wrong_application(self):
         for kwargs in [{"digest": "b" * 64}, {"main": "example.test/panel/cmd/client"}]:
@@ -108,6 +122,64 @@ class BinarySBOMTests(unittest.TestCase):
             with self.subTest(targets=targets), self.assertRaises(InvalidSBOM):
                 self.verify(document=document)
 
+    def test_rejects_invalid_library_references_even_when_graph_matches(self):
+        for ref in (1, True, "", None, []):
+            document = copy.deepcopy(self.document)
+            document["components"][0]["bom-ref"] = ref
+            document["dependencies"][0]["dependsOn"] = [ref]
+            document["dependencies"][1]["ref"] = ref
+            with self.subTest(ref=ref), self.assertRaisesRegex(InvalidSBOM, "component reference"):
+                self.verify(document=document)
+
+    def test_rejects_extra_library_nested_under_application(self):
+        for ref in ("extra", "lib"):
+            document = copy.deepcopy(self.document)
+            document["metadata"]["component"]["components"] = [
+                {"type": "library", "name": "example.test/extra", "bom-ref": ref}
+            ]
+            with self.subTest(ref=ref), self.assertRaisesRegex(InvalidSBOM, "nested application components"):
+                self.verify(document=document)
+
+    def test_library_nested_components_must_be_absent_or_an_empty_array(self):
+        child = {"type": "library", "name": "example.test/child", "bom-ref": "child"}
+        for index, component in enumerate(self.document["components"]):
+            document = copy.deepcopy(self.document)
+            library = document["components"][index]
+            for fields in ({}, {"components": []}):
+                library.update(fields)
+                with self.subTest(library=component["name"], fields=fields):
+                    self.verify(document=document)
+            for invalid in (None, False, 0, "", {}, [child]):
+                library["components"] = invalid
+                with self.subTest(library=component["name"], components=invalid):
+                    with self.assertRaisesRegex(InvalidSBOM, "component kind or nesting"):
+                        self.verify(document=document)
+
+    def test_requires_dependencies_array_for_standard_library_only_binary(self):
+        self.build["Deps"] = []
+        self.document["components"] = [component for component in self.document["components"]
+                                       if component["name"] == "std"]
+        self.document["dependencies"] = []
+        self.verify()
+        for invalid in ({}, ""):
+            self.document["dependencies"] = invalid
+            with self.subTest(dependencies=invalid), self.assertRaises(InvalidSBOM):
+                self.verify()
+
+    def test_requires_nonempty_string_dependency_references(self):
+        for entry in ({}, {"ref": ""}, {"ref": 1}, {"ref": True}, {"ref": None}, {"ref": {}}):
+            document = copy.deepcopy(self.document)
+            document["dependencies"][1] = entry
+            with self.subTest(entry=entry), self.assertRaises(InvalidSBOM):
+                self.verify(document=document)
+
+    def test_requires_array_of_nonempty_strings_for_dependency_targets(self):
+        for targets in ({"lib": True}, "lib", 1, True, None, [""], [1], ["lib", {}]):
+            document = copy.deepcopy(self.document)
+            document["dependencies"][0]["dependsOn"] = targets
+            with self.subTest(targets=targets), self.assertRaises(InvalidSBOM):
+                self.verify(document=document)
+
     def test_rejects_uninventoried_module_replacements(self):
         build = copy.deepcopy(self.build)
         build["Deps"][0]["Replace"] = {"Path": "../local"}
@@ -117,6 +189,138 @@ class BinarySBOMTests(unittest.TestCase):
     def test_rejects_duplicate_json_members(self):
         with self.assertRaises(InvalidSBOM):
             json.loads('{"components": [], "components": []}', object_pairs_hook=unique_pairs)
+
+    def test_duplicate_build_metadata_members_fail_closed_through_cli(self):
+        with TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            binary = root / "server"
+            sbom = root / "server.cdx.json"
+            contents = b"synthetic unexecuted binary fixture"
+            binary.write_bytes(contents)
+
+            document = copy.deepcopy(self.document)
+            binary_hash = next(
+                item for item in document["metadata"]["properties"]
+                if item["name"] == "cdx:gomod:binary:hash:SHA-256"
+            )
+            binary_hash["value"] = hashlib.sha256(contents).hexdigest()
+            sbom.write_text(json.dumps(document), encoding="utf-8")
+
+            command = ["go", "version", "-m", "-json", str(binary)]
+            stdout = StringIO()
+            stderr = StringIO()
+            duplicate_metadata = '{"Path": "example.test/panel/cmd/server", "Path": "example.test/other/cmd/server"}'
+            with patch(
+                "verify_binary_sbom.subprocess.run",
+                return_value=SimpleNamespace(stdout=duplicate_metadata),
+            ) as metadata_command:
+                with redirect_stdout(stdout), redirect_stderr(stderr):
+                    result = main(["verify_binary_sbom.py", str(binary), str(sbom), self.main])
+
+            self.assertEqual(result, 1)
+            self.assertNotIn("binary-bound SBOM inventory and checksums verified", stdout.getvalue())
+            self.assertIn("duplicate JSON member", stderr.getvalue())
+            metadata_command.assert_called_once_with(
+                command,
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+
+    def test_duplicate_sbom_members_fail_closed_through_cli(self):
+        with TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            binary = root / "server"
+            sbom = root / "server.cdx.json"
+            binary.write_bytes(b"synthetic unexecuted binary fixture")
+            sbom.write_text(
+                '{"bomFormat": "CycloneDX", "bomFormat": "CycloneDX"}',
+                encoding="utf-8",
+            )
+
+            stdout = StringIO()
+            stderr = StringIO()
+            with patch("verify_binary_sbom.subprocess.run") as metadata_command:
+                with redirect_stdout(stdout), redirect_stderr(stderr):
+                    result = main(["verify_binary_sbom.py", str(binary), str(sbom), self.main])
+
+            self.assertEqual(result, 1)
+            self.assertNotIn("binary-bound SBOM inventory and checksums verified", stdout.getvalue())
+            self.assertIn("duplicate JSON member", stderr.getvalue())
+            metadata_command.assert_not_called()
+
+    def test_nonstandard_sbom_constants_fail_closed_through_cli(self):
+        for constant in ("NaN", "Infinity", "-Infinity"):
+            with self.subTest(constant=constant), TemporaryDirectory() as temporary_directory:
+                root = Path(temporary_directory)
+                binary = root / "server"
+                sbom = root / "server.cdx.json"
+                contents = b"synthetic unexecuted binary fixture"
+                binary.write_bytes(contents)
+
+                document = copy.deepcopy(self.document)
+                binary_hash = next(
+                    item for item in document["metadata"]["properties"]
+                    if item["name"] == "cdx:gomod:binary:hash:SHA-256"
+                )
+                binary_hash["value"] = hashlib.sha256(contents).hexdigest()
+                serialized = json.dumps(document)
+                sbom.write_text(
+                    serialized[:-1] + ', "ignoredExtension": ' + constant + '}',
+                    encoding="utf-8",
+                )
+
+                stdout = StringIO()
+                stderr = StringIO()
+                with patch("verify_binary_sbom.subprocess.run") as metadata_command:
+                    with redirect_stdout(stdout), redirect_stderr(stderr):
+                        result = main(["verify_binary_sbom.py", str(binary), str(sbom), self.main])
+
+                self.assertEqual(result, 1)
+                self.assertNotIn("binary-bound SBOM inventory and checksums verified", stdout.getvalue())
+                self.assertIn("non-standard JSON constant: " + constant, stderr.getvalue())
+                metadata_command.assert_not_called()
+
+    def test_nonstandard_build_metadata_constants_fail_closed_through_cli(self):
+        for constant in ("NaN", "Infinity", "-Infinity"):
+            with self.subTest(constant=constant), TemporaryDirectory() as temporary_directory:
+                root = Path(temporary_directory)
+                binary = root / "server"
+                sbom = root / "server.cdx.json"
+                contents = b"synthetic unexecuted binary fixture"
+                binary.write_bytes(contents)
+
+                document = copy.deepcopy(self.document)
+                binary_hash = next(
+                    item for item in document["metadata"]["properties"]
+                    if item["name"] == "cdx:gomod:binary:hash:SHA-256"
+                )
+                binary_hash["value"] = hashlib.sha256(contents).hexdigest()
+                sbom.write_text(json.dumps(document), encoding="utf-8")
+
+                command = ["go", "version", "-m", "-json", str(binary)]
+                metadata = json.dumps(self.build)
+                metadata = metadata[:-1] + ", \"ignoredExtension\": " + constant + "}"
+                stdout = StringIO()
+                stderr = StringIO()
+                with patch(
+                    "verify_binary_sbom.subprocess.run",
+                    return_value=SimpleNamespace(stdout=metadata),
+                ) as metadata_command:
+                    with redirect_stdout(stdout), redirect_stderr(stderr):
+                        result = main(["verify_binary_sbom.py", str(binary), str(sbom), self.main])
+
+                self.assertEqual(result, 1)
+                self.assertNotIn("binary-bound SBOM inventory and checksums verified", stdout.getvalue())
+                self.assertIn("non-standard JSON constant: " + constant, stderr.getvalue())
+                metadata_command.assert_called_once_with(
+                    command,
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                )
 
     def test_reads_build_metadata_without_executing_binary(self):
         with TemporaryDirectory() as temporary_directory:
@@ -142,6 +346,80 @@ class BinarySBOMTests(unittest.TestCase):
 
             metadata_command.assert_called_once_with(
                 ["go", "version", "-m", "-json", str(binary)],
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+
+    def test_metadata_command_failure_fails_closed(self):
+        with TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            binary = root / "server"
+            sbom = root / "server.cdx.json"
+            contents = b"synthetic unexecuted binary fixture"
+            binary.write_bytes(contents)
+
+            document = copy.deepcopy(self.document)
+            binary_hash = next(
+                item for item in document["metadata"]["properties"]
+                if item["name"] == "cdx:gomod:binary:hash:SHA-256"
+            )
+            binary_hash["value"] = hashlib.sha256(contents).hexdigest()
+            sbom.write_text(json.dumps(document), encoding="utf-8")
+
+            command = ["go", "version", "-m", "-json", str(binary)]
+            stdout = StringIO()
+            stderr = StringIO()
+            with patch(
+                "verify_binary_sbom.subprocess.run",
+                side_effect=subprocess.CalledProcessError(1, command),
+            ) as metadata_command:
+                with redirect_stdout(stdout), redirect_stderr(stderr):
+                    result = main(["verify_binary_sbom.py", str(binary), str(sbom), self.main])
+
+            self.assertEqual(result, 1)
+            self.assertNotIn("binary-bound SBOM inventory and checksums verified", stdout.getvalue())
+            self.assertIn("SBOM verification failed:", stderr.getvalue())
+            metadata_command.assert_called_once_with(
+                command,
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+
+    def test_malformed_binary_metadata_fails_closed(self):
+        with TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            binary = root / "server"
+            sbom = root / "server.cdx.json"
+            contents = b"synthetic unexecuted binary fixture"
+            binary.write_bytes(contents)
+
+            document = copy.deepcopy(self.document)
+            binary_hash = next(
+                item for item in document["metadata"]["properties"]
+                if item["name"] == "cdx:gomod:binary:hash:SHA-256"
+            )
+            binary_hash["value"] = hashlib.sha256(contents).hexdigest()
+            sbom.write_text(json.dumps(document), encoding="utf-8")
+
+            command = ["go", "version", "-m", "-json", str(binary)]
+            stdout = StringIO()
+            stderr = StringIO()
+            with patch(
+                "verify_binary_sbom.subprocess.run",
+                return_value=SimpleNamespace(stdout="{ malformed JSON"),
+            ) as metadata_command:
+                with redirect_stdout(stdout), redirect_stderr(stderr):
+                    result = main(["verify_binary_sbom.py", str(binary), str(sbom), self.main])
+
+            self.assertEqual(result, 1)
+            self.assertNotIn("binary-bound SBOM inventory and checksums verified", stdout.getvalue())
+            self.assertIn("SBOM verification failed:", stderr.getvalue())
+            metadata_command.assert_called_once_with(
+                command,
                 check=True,
                 capture_output=True,
                 text=True,

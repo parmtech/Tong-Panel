@@ -44,7 +44,7 @@ func TestFilesDeleteReportsQuotaFailureAfterVisibleRemoval(t *testing.T) {
 
 	failingQuota := &failingRemoveUsedQuota{testFileQuota: quota}
 	s.FileQuota = failingQuota
-	rec := fileDeleteCall(h, "/api/v1/files/content?path="+path, token, csrf)
+	rec := fileDeleteBearerCall(h, "/api/v1/files/content?path="+path, secret)
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("delete status=%d body=%s, want 503", rec.Code, rec.Body.String())
 	}

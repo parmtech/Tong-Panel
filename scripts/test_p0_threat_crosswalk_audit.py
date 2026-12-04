@@ -5,7 +5,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from p0_threat_crosswalk_audit import MAX_CROSSWALK_BYTES, InvalidCrosswalk, audit_crosswalk
+from p0_threat_crosswalk_audit import (
+    MAX_CROSSWALK_BYTES,
+    InvalidCrosswalk,
+    _definition_exists,
+    audit_crosswalk,
+)
 
 
 class P0ThreatCrosswalkAuditTests(unittest.TestCase):
@@ -179,6 +184,61 @@ class P0ThreatCrosswalkAuditTests(unittest.TestCase):
                 )
                 report = audit_crosswalk(self.root, self.crosswalk)
                 self.assertEqual(report["test_symbols_present"], 15)
+
+    def test_javascript_test_reference_does_not_resolve_from_comments_or_strings(self):
+        self.write_crosswalk()
+        test_path = self.internal / "source.spec.mjs"
+        self.crosswalk.write_text(
+            self.crosswalk.read_text(encoding="utf-8").replace(
+                "[source_test.go](../internal/source_test.go): ",
+                "[source.spec.mjs](../internal/source.spec.mjs): ",
+                1,
+            ),
+            encoding="utf-8",
+        )
+
+        decoys = {
+            "line comment": '// test("TestPresent", () => {});\n',
+            "block comment": '/* test("TestPresent", () => {}) */\n',
+            "single-quoted string": "const note = 'test(\"TestPresent\", () => {})';\n",
+            "double-quoted string": 'const note = "test(\'TestPresent\', () => {})";\n',
+            "regex literal": 'const pattern = /test("TestPresent",.*)/;\n',
+            "regex after if block": 'if (true) {} /test("TestPresent",.*)/;\n',
+            "regex after function block": 'function helper() {} /test("TestPresent",.*)/;\n',
+            "regex after break ASI": 'while (true) { break\n/test("TestPresent",.*)/; }\n',
+            "regex after continue ASI": 'while (true) { continue\n/test("TestPresent",.*)/; }\n',
+            "regex after debugger ASI": 'debugger\n/test("TestPresent",.*)/;\n',
+            "regex after for-await": (
+                'async function f() {\n  for await (const x of xs) '
+                '/test("TestPresent",.*)/;\n}\n'
+            ),
+        }
+        for name, source in decoys.items():
+            with self.subTest(name=name):
+                test_path.write_text(source, encoding="utf-8")
+                with self.assertRaises(InvalidCrosswalk):
+                    audit_crosswalk(self.root, self.crosswalk)
+
+    def test_javascript_function_const_and_test_call_signatures_remain_recognized(self):
+        test_path = self.internal / "source.spec.mjs"
+        for source in (
+            'test("TestPresent", () => {});\n',
+            '  test("TestPresent", () => {});\n',
+            '\ttest("TestPresent", () => {});\n',
+            'const pattern = /test("TestPresent",.*)/;\ntest("TestPresent", () => {});\n',
+            'const n = obj.return / divisor;\ntest("TestPresent", () => {});\n',
+            'const n = obj.if(x) / divisor;\ntest("TestPresent", () => {});\n',
+            'const match = left / /pattern/.test(value);\ntest("TestPresent", () => {});\n',
+            "export function TestPresent() {}\n",
+            "async function TestPresent() {}\n",
+            "const TestPresent = () => {};\n",
+            "export const TestPresent = () => {};\n",
+            "let TestPresent = () => {};\n",
+            "var TestPresent = () => {};\n",
+        ):
+            with self.subTest(source=source):
+                test_path.write_text(source, encoding="utf-8")
+                self.assertTrue(_definition_exists(test_path, "TestPresent"))
 
     def test_uppercase_spec_mjs_is_recognized_and_symbol_checked(self):
         self.write_crosswalk()

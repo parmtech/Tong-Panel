@@ -1,10 +1,14 @@
 package preflight
 
 import (
+	"errors"
+	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/iotest"
 )
 
 const ubuntu = "NAME=Ubuntu\nID=ubuntu\nVERSION_ID=\"24.04\"\n"
@@ -16,6 +20,48 @@ func TestParseOSRelease(t *testing.T) {
 	}
 	if _, _, err = ParseOSRelease("invalid"); err == nil {
 		t.Fatal("missing os fields accepted")
+	}
+}
+
+func TestOSReleaseIdentityQuotes(t *testing.T) {
+	// Quoting in unrelated metadata does not affect the two identity fields.
+	const other = "PRETTY_NAME=Example's Linux\n"
+	for _, quote := range []string{"", "'", "\""} {
+		raw := other + "ID=" + quote + "ubuntu" + quote + "\nVERSION_ID=" + quote + "24.04" + quote
+		id, version, err := ParseOSRelease(raw)
+		if err != nil || id != "ubuntu" || version != "24.04" {
+			t.Errorf("delimiter %q: got %q %q, err=%v", quote, id, version, err)
+		}
+	}
+}
+
+func TestMutationGateRejectsMalformedOSIdentityQuotes(t *testing.T) {
+	requirements := MutationRequirements{MinimumDiskBytes: 1, RequiredTCPPorts: []uint16{8090}}
+	for _, tc := range []struct{ name, id, version string }{
+		{"unclosed ID", "\"ubuntu", "24.04"},
+		{"stray closing ID quote", "ubuntu'", "24.04"},
+		{"mismatched ID delimiters", "'ubuntu\"", "24.04"},
+		{"embedded ID quote", "ub'untu", "24.04"},
+		{"unclosed version", "ubuntu", "'24.04"},
+		{"stray closing version quote", "ubuntu", "24.04\""},
+		{"mismatched version delimiters", "ubuntu", "\"24.04'"},
+		{"single delimiter", "ubuntu", "'"},
+		{"extra version delimiter", "ubuntu", "\"24.04\"\""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := "ID=" + tc.id + "\nVERSION_ID=" + tc.version
+			if id, version, err := ParseOSRelease(raw); err == nil || id != "" || version != "" {
+				t.Errorf("malformed facts returned %q %q, err=%v", id, version, err)
+			}
+			snapshot := Snapshot{
+				OSRelease: raw, GOOS: "linux", Arch: "amd64",
+				DiskKnown: true, DiskAvailableBytes: 1, PortsKnown: true,
+			}
+			gate := EvaluateMutationGate(snapshot, requirements)
+			if gate.Allowed || len(gate.Blockers) != 1 || gate.Blockers[0] != "invalid_os_facts" {
+				t.Errorf("malformed facts returned gate %#v", gate)
+			}
+		})
 	}
 }
 
@@ -61,6 +107,69 @@ func TestReadOnlyListeningPortParsing(t *testing.T) {
 	}
 }
 
+func TestListeningTCPStreamBoundaries(t *testing.T) {
+	const tcpHeader = "sl local_address rem_address st"
+	const tcp6Header = "sl local_address remote_address st"
+	const tcp6Address = "00000000000000000000000000000000"
+	for _, tc := range []struct {
+		name  string
+		table string
+		want  map[uint16]bool
+	}{
+		{
+			name:  "header only without newline",
+			table: "\r\n \t\n" + tcpHeader,
+			want:  map[uint16]bool{},
+		},
+		{
+			name:  "chunked IPv6 with final unterminated row",
+			table: tcp6Header + "\r\n\n0: " + tcp6Address + ":01BB " + tcp6Address + ":0000 0A",
+			want:  map[uint16]bool{443: true},
+		},
+		{
+			name:  "long IPv4 row",
+			table: tcpHeader + "\n0: 00000000:0050 00000000:0000 0A " + strings.Repeat("x", 70*1024) + "\n",
+			want:  map[uint16]bool{80: true},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ports, err := parseListeningTCP(iotest.OneByteReader(strings.NewReader(tc.table)))
+			if err != nil || ports == nil || !maps.Equal(ports, tc.want) {
+				t.Fatalf("ports = %v, error = %v, want %v", ports, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestListeningTCPStreamDiscardsPortsOnReadError(t *testing.T) {
+	const table = "sl local_address rem_address st\n0: 00000000:0050 00000000:0000 0A"
+	readErr := errors.New("injected TCP table read failure")
+	for _, tc := range []struct{ name, ending string }{
+		{"error after complete listener row", "\n"},
+		{"error before final newline", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := io.MultiReader(strings.NewReader(table+tc.ending), iotest.ErrReader(readErr))
+			if ports, err := parseListeningTCP(source); ports != nil || !errors.Is(err, readErr) {
+				t.Fatalf("incomplete table returned ports %v and error %v", ports, err)
+			}
+		})
+	}
+}
+
+func TestListeningTCPStreamStopsAtMalformedRow(t *testing.T) {
+	const prefix = "sl local_address rem_address st\n0: 00000000:0050 00000000:0000 0A\n1: incomplete\n"
+	tail := strings.NewReader("2: 00000000:01BB 00000000:0000 0A\n")
+	unread := tail.Len()
+	source := io.MultiReader(strings.NewReader(prefix), tail)
+	if ports, err := parseListeningTCP(source); ports != nil || err == nil {
+		t.Fatalf("malformed table returned ports %v and error %v", ports, err)
+	}
+	if tail.Len() != unread {
+		t.Fatal("parser read past the malformed record into the next chunk")
+	}
+}
+
 func TestListeningParserKernelTCPHeaders(t *testing.T) {
 	// tcp4_seq_show and tcp6_seq_show use different remote-address labels.
 	// Keep the kernel spellings here rather than sharing a synthetic header.
@@ -96,6 +205,8 @@ func TestListeningParserKernelTCPHeaders(t *testing.T) {
 		})
 	}
 	for _, header := range []string{
+		"",
+		" \t\r\n",
 		"sl local_address unexpected_address st\n",
 		"sl local_address remote_address state\n",
 		"sl local_address remote_address\n",
@@ -165,10 +276,13 @@ func TestEvaluationMatrixAndUnknownReadings(t *testing.T) {
 func TestMutationGateFailsClosedBeforeHostChanges(t *testing.T) {
 	valid := Snapshot{
 		OSRelease: ubuntu, GOOS: "linux", Arch: "amd64",
+		MemAvailableKB: 2 * 1024 * 1024, MemoryKnown: true,
 		DiskAvailableBytes: 12 * 1024 * 1024 * 1024, DiskKnown: true,
 		TCPListening: map[uint16]bool{}, PortsKnown: true,
 	}
-	requirements := MutationRequirements{MinimumDiskBytes: 8 * 1024 * 1024 * 1024, RequiredTCPPorts: []uint16{80, 443}}
+	requirements := MutationRequirements{
+		MinimumMemAvailableKB: 1024 * 1024, MinimumDiskBytes: 8 * 1024 * 1024 * 1024, RequiredTCPPorts: []uint16{80, 443},
+	}
 	if gate := EvaluateMutationGate(valid, requirements); !gate.Allowed || len(gate.Blockers) != 0 {
 		t.Fatalf("valid candidate gate = %#v, want allowed", gate)
 	}
@@ -195,6 +309,10 @@ func TestMutationGateFailsClosedBeforeHostChanges(t *testing.T) {
 	lowDisk.DiskAvailableBytes = requirements.MinimumDiskBytes - 1
 	assertBlocked("low disk", "disk_below_minimum", lowDisk, requirements)
 
+	lowMemory := valid
+	lowMemory.MemAvailableKB = requirements.MinimumMemAvailableKB - 1
+	assertBlocked("low memory", "memory_below_minimum", lowMemory, requirements)
+
 	occupied := valid
 	occupied.TCPListening = map[uint16]bool{443: true}
 	assertBlocked("occupied port", "tcp_port_in_use:443", occupied, requirements)
@@ -202,6 +320,15 @@ func TestMutationGateFailsClosedBeforeHostChanges(t *testing.T) {
 	unknownDisk := valid
 	unknownDisk.DiskKnown = false
 	assertBlocked("unknown disk", "disk_unknown", unknownDisk, requirements)
+
+	unknownMemory := valid
+	unknownMemory.MemoryKnown = false
+	assertBlocked("unknown memory", "memory_unknown", unknownMemory, requirements)
+	withoutMemoryRequirement := requirements
+	withoutMemoryRequirement.MinimumMemAvailableKB = 0
+	if gate := EvaluateMutationGate(unknownMemory, withoutMemoryRequirement); !gate.Allowed {
+		t.Fatalf("unknown memory blocked without a requested minimum: %#v", gate)
+	}
 
 	unknownPorts := valid
 	unknownPorts.PortsKnown = false

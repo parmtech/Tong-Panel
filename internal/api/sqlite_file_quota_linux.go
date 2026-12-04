@@ -41,9 +41,10 @@ func (q *SQLiteTenantFileQuota) ConfigureTenantQuotaFromRoots(
 
 // ReconcileTenantQuotaFromRoots is the crash-recovery path. It first quiesces
 // external writers, then obtains the exclusive cross-process API barrier,
-// measures the assigned pinned root, and atomically replaces usage while
-// deleting only reservations stranded by a prior process crash. The external
-// quiescer must remain held through the scan and SQLite commit.
+// strictly measures the assigned pinned root, and atomically replaces usage
+// while deleting only reservations stranded by a prior process crash. A root
+// write stage makes the snapshot uncertain and stops recovery before SQLite is
+// changed. The external quiescer must remain held through the scan and commit.
 func (q *SQLiteTenantFileQuota) ReconcileTenantQuotaFromRoots(
 	ctx context.Context,
 	barrier FileMutationBarrier,
@@ -66,7 +67,7 @@ func (q *SQLiteTenantFileQuota) ReconcileTenantQuotaFromRoots(
 	}
 	defer resume()
 	return WithExclusiveFileMaintenance(ctx, barrier, tenantID, func() error {
-		usage, err := roots.MeasureUsageForTenant(tenantID, maxEntries, maxDepth)
+		usage, err := roots.MeasureUsageForQuotaReconciliationForTenant(tenantID, maxEntries, maxDepth)
 		if err != nil {
 			return fmt.Errorf("measure tenant files before quota recovery: %w", err)
 		}

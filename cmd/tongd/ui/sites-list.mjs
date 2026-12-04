@@ -1,4 +1,6 @@
-const siteID = /^[A-Za-z0-9_-]{1,63}$/;
+import { expectedSiteBodyLength, isCanonicalSiteDomain } from './site-details.mjs';
+
+const siteID = /^[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?$/;
 
 // The cursor is only an ordering boundary. Authorization is server-side.
 export async function loadSitesPage(after = '', fetcher = globalThis.fetch, signal, prefix = '') {
@@ -25,6 +27,7 @@ export async function loadSitesPage(after = '', fetcher = globalThis.fetch, sign
         if (response.status !== 200 || !/^application\/json(?:\s*;|$)/i.test(response.headers.get('Content-Type') ?? '') || !response.body?.getReader) throw new Error('Sites could not be loaded.');
         const length = response.headers.get('Content-Length');
         if (length !== null && (!/^\d+$/.test(length) || Number(length) > 65536)) throw new Error('Sites could not be loaded.');
+        const expectedLength = expectedSiteBodyLength(response.headers, length);
         reader = response.body.getReader();
         const chunks = []; let size = 0;
         while (true) {
@@ -34,6 +37,7 @@ export async function loadSitesPage(after = '', fetcher = globalThis.fetch, sign
             if (size > 65536) throw new Error('Sites could not be loaded.');
             chunks.push(value);
         }
+        if (expectedLength !== null && size !== expectedLength) throw new Error('Sites could not be loaded.');
         const bytes = new Uint8Array(size); let offset = 0;
         for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
         const data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
@@ -41,7 +45,7 @@ export async function loadSitesPage(after = '', fetcher = globalThis.fetch, sign
         let previous = after;
         const sites = data.sites.map(site => {
             if (!site || typeof site.site_id !== 'string' || !siteID.test(site.site_id) || !site.site_id.startsWith(prefix) || (previous && site.site_id <= previous)
-                || typeof site.primary_domain !== 'string' || site.primary_domain.length > 253 || !/^[a-z0-9.-]+$/.test(site.primary_domain)
+                || !isCanonicalSiteDomain(site.primary_domain)
                 || !['pending', 'verified'].includes(site.ownership_state)) throw new Error('Sites could not be loaded.');
             previous = site.site_id;
             return { site_id: site.site_id, primary_domain: site.primary_domain, ownership_state: site.ownership_state };

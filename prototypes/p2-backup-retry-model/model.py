@@ -11,6 +11,7 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
+from threading import RLock, get_ident
 
 
 class BackupModelError(Exception):
@@ -18,6 +19,10 @@ class BackupModelError(Exception):
 
 
 class InvalidIdentity(BackupModelError):
+    pass
+
+
+class InvalidKeyReference(BackupModelError):
     pass
 
 
@@ -122,6 +127,77 @@ def identity_for_content(
     return Identity(tenant_id, backup_id, generation, hashlib.sha256(content).hexdigest())
 
 
+@dataclass(frozen=True)
+class KeyReferenceBinding:
+    """Bind an opaque, non-secret fixture reference to one artifact identity."""
+
+    identity: Identity
+    reference: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.identity, Identity):
+            raise InvalidKeyReference("a synthetic artifact identity is required")
+        if not isinstance(self.reference, str) or not self.reference:
+            raise InvalidKeyReference("a non-empty opaque reference is required")
+
+
+class SyntheticKeyReferenceModel:
+    """Read-only fixture mapping; no cryptography or key operation is modeled."""
+
+    def __init__(self, bindings: tuple[KeyReferenceBinding, ...]):
+        try:
+            entries = tuple(bindings)
+        except TypeError:
+            raise InvalidKeyReference("synthetic key bindings must be iterable") from None
+
+        scopes: set[tuple[str, str]] = set()
+        for binding in entries:
+            if not isinstance(binding, KeyReferenceBinding):
+                raise InvalidKeyReference("each synthetic binding must be typed")
+            scope = (binding.identity.tenant_id, binding.identity.backup_id)
+            if scope in scopes:
+                raise InvalidKeyReference("duplicate tenant/artifact binding")
+            scopes.add(scope)
+        self._bindings = entries
+
+    def snapshot(self) -> tuple[KeyReferenceBinding, ...]:
+        """Return the immutable fixture state for no-mutation assertions."""
+
+        return self._bindings
+
+    def validate(
+        self,
+        identity: Identity,
+        reference: str | None,
+        artifact: bytes,
+    ) -> None:
+        """Accept only the exact fixture binding and its expected artifact bytes."""
+
+        if not isinstance(identity, Identity):
+            raise InvalidKeyReference("a synthetic artifact identity is required")
+        binding = next(
+            (
+                entry
+                for entry in self._bindings
+                if entry.identity.tenant_id == identity.tenant_id
+                and entry.identity.backup_id == identity.backup_id
+            ),
+            None,
+        )
+        if (
+            binding is None
+            or binding.identity != identity
+            or not isinstance(reference, str)
+            or not reference
+            or binding.reference != reference
+        ):
+            raise InvalidKeyReference("tenant, artifact, or opaque reference mismatch")
+        if not isinstance(artifact, bytes):
+            raise DigestMismatch("synthetic artifact bytes are required")
+        if hashlib.sha256(artifact).hexdigest() != identity.expected_sha256:
+            raise DigestMismatch("artifact bytes do not match the bound digest")
+
+
 def _artifact_key(identity: Identity) -> tuple[str, str]:
     return (identity.tenant_id, identity.backup_id)
 
@@ -165,6 +241,9 @@ class Model:
     """Synthetic attempt and current-artifact state held only in memory."""
 
     def __init__(self) -> None:
+        # Simulator clocks may reenter publication on the calling thread.
+        self._publication_lock = RLock()
+        self._clock_sampling_attempts: set[tuple[int, int]] = set()
         self._next_attempt = 0
         self._attempts: dict[int, _Attempt] = {}
         self._current: dict[tuple[str, str], _Artifact] = {}
@@ -178,11 +257,29 @@ class Model:
         return attempt_id
 
     def verify_and_publish(self, attempt_id: int, content: bytes) -> None:
-        """Verify bound bytes and generation before changing the current artifact."""
+        """Verify bound bytes and generation before changing the current artifact.
+
+        A transfer's clock callback must use simulator APIs for that same
+        attempt; direct model publication is rejected before changing state.
+        """
 
         attempt = self._get_attempt(attempt_id)
         self._require_active(attempt)
-        if hashlib.sha256(content).hexdigest() != attempt.identity.expected_sha256:
+        self._require_direct_transition(attempt_id)
+        observed_digest = hashlib.sha256(content).hexdigest()
+        # The winner check, publication, and attempt outcome share one boundary.
+        # Hashing uses immutable input and need not hold the publication lock.
+        with self._publication_lock:
+            self._require_direct_transition(attempt_id)
+            self._publish_verified(attempt_id, attempt, observed_digest)
+
+    def _publish_verified(
+        self, attempt_id: int, attempt: _Attempt, observed_digest: str
+    ) -> None:
+        """Apply a verified digest decision with the publication lock held."""
+
+        self._require_active(attempt)
+        if observed_digest != attempt.identity.expected_sha256:
             attempt.state = AttemptState.FAILED
             raise DigestMismatch("content does not match the attempt's bound digest")
 
@@ -206,10 +303,23 @@ class Model:
         attempt.state = AttemptState.VERIFIED
 
     def finish_failed_attempt(self, attempt_id: int, *, reconciliation_required: bool) -> None:
-        """Mark a synthetic attempt failed or awaiting reconciliation."""
+        """Mark a synthetic attempt failed or awaiting reconciliation.
+
+        During that transfer's clock callback, only plain failure is allowed;
+        the outer simulator operation couples it to the transfer outcome.
+        Use simulator APIs for reconciliation so transfer evidence is recorded.
+        """
 
         if type(reconciliation_required) is not bool:
             raise BackupModelError("reconciliation_required must be a boolean")
+        with self._publication_lock:
+            if reconciliation_required:
+                self._require_direct_transition(attempt_id)
+            self._finish_failed_attempt(attempt_id, reconciliation_required=reconciliation_required)
+
+    def _finish_failed_attempt(self, attempt_id: int, *, reconciliation_required: bool) -> None:
+        """Settle simulator-owned failures without a public callback transition."""
+
         attempt = self._get_attempt(attempt_id)
         if attempt.state not in (AttemptState.ACTIVE, AttemptState.FAILED):
             raise AttemptTerminal("attempt cannot transition to a failed state")
@@ -225,17 +335,20 @@ class Model:
         If a newer generation is current, this attempt becomes stale and leaves
         that artifact untouched. Otherwise, deletion remains outside this
         model and the method raises without changing attempt or artifact state.
+        Direct transitions during that transfer's clock callback are rejected.
         """
 
-        attempt = self._get_attempt(attempt_id)
-        if attempt.state not in (AttemptState.ACTIVE, AttemptState.VERIFIED):
-            raise AttemptTerminal("attempt is already terminal")
+        with self._publication_lock:
+            attempt = self._get_attempt(attempt_id)
+            if attempt.state not in (AttemptState.ACTIVE, AttemptState.VERIFIED):
+                raise AttemptTerminal("attempt is already terminal")
 
-        current = self._current.get(_artifact_key(attempt.identity))
-        if current is not None and current.identity.generation > attempt.identity.generation:
-            attempt.state = AttemptState.STALE
-            raise StaleAttempt("a newer generation cannot be deleted by this attempt")
-        raise DeleteOutOfScope("non-stale deletion policy is outside this model")
+            self._require_direct_transition(attempt_id)
+            current = self._current.get(_artifact_key(attempt.identity))
+            if current is not None and current.identity.generation > attempt.identity.generation:
+                attempt.state = AttemptState.STALE
+                raise StaleAttempt("a newer generation cannot be deleted by this attempt")
+            raise DeleteOutOfScope("non-stale deletion policy is outside this model")
 
     def attempt(self, attempt_id: int) -> AttemptSnapshot:
         value = self._get_attempt(attempt_id)
@@ -254,6 +367,14 @@ class Model:
             return None
         return ArtifactSnapshot(value.identity, value.published_by)
 
+    def _require_direct_transition(self, attempt_id: int) -> None:
+        # A clock callback has no validated finish time or transfer-policy
+        # evidence. It must use simulator APIs to publish/reconcile this attempt.
+        # Plain FAILED is allowed and coupled by the outer simulator operation.
+        self._get_attempt(attempt_id)
+        if (get_ident(), attempt_id) in self._clock_sampling_attempts:
+            raise AttemptTerminal("use simulator APIs during this transfer's clock callback")
+
     def _get_attempt(self, attempt_id: int) -> _Attempt:
         if type(attempt_id) is not int:
             raise UnknownAttempt(f"unknown attempt {attempt_id!r}")
@@ -266,6 +387,15 @@ class Model:
     def _require_active(attempt: _Attempt) -> None:
         if attempt.state is not AttemptState.ACTIVE:
             raise AttemptTerminal("attempt is already terminal")
+
+
+def _is_finite_number(value: object) -> bool:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
 
 
 @dataclass(frozen=True)
@@ -281,12 +411,7 @@ class TransferLimits:
     def __post_init__(self) -> None:
         if type(self.max_size_bytes) is not int or self.max_size_bytes < 1:
             raise InvalidTransferPolicy("max_size_bytes must be a positive integer")
-        if (
-            isinstance(self.max_duration_seconds, bool)
-            or not isinstance(self.max_duration_seconds, (int, float))
-            or not math.isfinite(self.max_duration_seconds)
-            or self.max_duration_seconds <= 0
-        ):
+        if not _is_finite_number(self.max_duration_seconds) or self.max_duration_seconds <= 0:
             raise InvalidTransferPolicy("max_duration_seconds must be finite and positive")
         if type(self.max_attempts) is not int or self.max_attempts < 1:
             raise InvalidTransferPolicy("max_attempts must be a positive integer")
@@ -300,12 +425,7 @@ class TransferLimits:
         if len(self.backoff_seconds) != self.max_attempts - 1:
             raise InvalidTransferPolicy("provide one backoff delay for each permitted retry")
         for delay in self.backoff_seconds:
-            if (
-                isinstance(delay, bool)
-                or not isinstance(delay, (int, float))
-                or not math.isfinite(delay)
-                or delay < 0
-            ):
+            if not _is_finite_number(delay) or delay < 0:
                 raise InvalidTransferPolicy("backoff delays must be finite and non-negative")
 
 
@@ -465,8 +585,9 @@ class TransferSimulator:
             raise TransferAttemptLimit("maximum transfer attempts reached")
 
         now = self._now()
-        required_at = previous.finished_at + self._limits.backoff_seconds[previous.attempt_number - 1]
-        if now < required_at:
+        delay = self._limits.backoff_seconds[previous.attempt_number - 1]
+        # Adding a short delay to a large clock reading can round it away.
+        if now - previous.finished_at < delay:
             raise TransferBackoffNotElapsed("configured retry backoff has not elapsed")
         if len(self._active_attempts) >= self._limits.max_concurrent_transfers:
             raise TransferConcurrencyLimit("simultaneous transfer cap reached")
@@ -494,8 +615,13 @@ class TransferSimulator:
                 "progress must be an integer within the declared transfer size"
             )
         self._validate_cleanup_observation(cleanup_verified)
-        now = self._now()
-        attempt.transferred_bytes = transferred_bytes
+        now = self._transfer_now(attempt, cleanup_verified)
+        attempt = self._require_active(attempt_id)
+        if self._model.attempt(attempt_id).state is AttemptState.FAILED:
+            self._settle_nested_model_failure(attempt, cleanup_verified, now)
+            raise AttemptTerminal("model attempt failed during progress reporting")
+        # A clock callback may already have recorded later cumulative progress.
+        attempt.transferred_bytes = max(attempt.transferred_bytes, transferred_bytes)
         attempt.updated_at = now
         if now - attempt.started_at > self._limits.max_duration_seconds:
             self._settle_failure(attempt, TransferFailureReason.DURATION_LIMIT, cleanup_verified, now)
@@ -514,44 +640,114 @@ class TransferSimulator:
         if not isinstance(content, bytes):
             raise InvalidTransferProgress("content must be synthetic bytes")
         self._validate_cleanup_observation(cleanup_verified)
-        now = self._now()
-        attempt.updated_at = now
         operation = self._operations[attempt.operation_id]
-
-        if now - attempt.started_at > self._limits.max_duration_seconds:
-            self._settle_failure(attempt, TransferFailureReason.DURATION_LIMIT, cleanup_verified, now)
-        elif len(content) > self._limits.max_size_bytes:
-            self._settle_failure(attempt, TransferFailureReason.SIZE_LIMIT, cleanup_verified, now)
-        elif (
-            len(content) != operation.expected_size_bytes
-            or attempt.transferred_bytes != operation.expected_size_bytes
-        ):
-            self._settle_failure(attempt, TransferFailureReason.INCOMPLETE, cleanup_verified, now)
-        elif hashlib.sha256(content).hexdigest() != operation.identity.expected_sha256:
-            self._settle_failure(
-                attempt, TransferFailureReason.DIGEST_MISMATCH, cleanup_verified, now
+        # A bytes subclass can export a different, even mutable, buffer. Use
+        # the same bounded immutable snapshot for both size and digest checks.
+        with memoryview(content) as view:
+            content_size = view.nbytes
+            content_snapshot = (
+                view.tobytes()
+                if content_size <= self._limits.max_size_bytes
+                and content_size == operation.expected_size_bytes
+                else None
             )
-        else:
-            try:
-                self._model.verify_and_publish(attempt_id, content)
-            except StaleAttempt:
-                attempt.state = TransferState.STALE
-                attempt.failure_reason = TransferFailureReason.STALE_GENERATION
-                attempt.finished_at = now
-                self._active_attempts.discard(attempt_id)
-            except GenerationConflict:
-                self._settle_failure(
-                    attempt, TransferFailureReason.GENERATION_CONFLICT, cleanup_verified, now
-                )
-            except DigestMismatch:
-                self._settle_failure(
-                    attempt, TransferFailureReason.DIGEST_MISMATCH, cleanup_verified, now
-                )
+        observed_digest = (
+            hashlib.sha256(content_snapshot).hexdigest()
+            if content_snapshot is not None
+            and attempt.transferred_bytes == operation.expected_size_bytes
+            else None
+        )
+        # Sample the clock before any outcome changes, at the same boundary as
+        # publication. A paused finisher must not backdate a later decision.
+        # This couples finish outcomes only; other simulator APIs are not
+        # generally thread-safe.
+        with self._model._publication_lock:
+            attempt = self._require_active(attempt_id)
+            now = self._transfer_now(attempt, cleanup_verified)
+            # The injected clock may reenter model/simulator APIs. Honor a
+            # nested terminal outcome and reevaluate progress after it returns.
+            attempt = self._require_active(attempt_id)
+            attempt.updated_at = now
+            operation = self._operations[attempt.operation_id]
+
+            if now - attempt.started_at > self._limits.max_duration_seconds:
+                self._settle_failure(attempt, TransferFailureReason.DURATION_LIMIT, cleanup_verified, now)
+            elif content_size > self._limits.max_size_bytes:
+                self._settle_failure(attempt, TransferFailureReason.SIZE_LIMIT, cleanup_verified, now)
+            elif (
+                content_size != operation.expected_size_bytes
+                or attempt.transferred_bytes != operation.expected_size_bytes
+            ):
+                self._settle_failure(attempt, TransferFailureReason.INCOMPLETE, cleanup_verified, now)
             else:
-                attempt.state = TransferState.VERIFIED
-                attempt.finished_at = now
-                self._active_attempts.discard(attempt_id)
+                if observed_digest is None:
+                    # A clock callback may have supplied the final progress.
+                    observed_digest = hashlib.sha256(content_snapshot).hexdigest()
+                if observed_digest != operation.identity.expected_sha256:
+                    self._settle_failure(
+                        attempt, TransferFailureReason.DIGEST_MISMATCH, cleanup_verified, now
+                    )
+                    return self._snapshot(attempt)
+                if self._model.attempt(attempt_id).state is AttemptState.FAILED:
+                    self._settle_nested_model_failure(attempt, cleanup_verified, now)
+                    raise AttemptTerminal("model attempt failed during transfer completion")
+                try:
+                    self._model._publish_verified(
+                        attempt_id, self._model._get_attempt(attempt_id), observed_digest
+                    )
+                except StaleAttempt:
+                    attempt.state = TransferState.STALE
+                    attempt.failure_reason = TransferFailureReason.STALE_GENERATION
+                    attempt.finished_at = now
+                    self._active_attempts.discard(attempt_id)
+                except GenerationConflict:
+                    self._settle_failure(
+                        attempt, TransferFailureReason.GENERATION_CONFLICT, cleanup_verified, now
+                    )
+                except DigestMismatch:
+                    self._settle_failure(
+                        attempt, TransferFailureReason.DIGEST_MISMATCH, cleanup_verified, now
+                    )
+                else:
+                    attempt.state = TransferState.VERIFIED
+                    attempt.finished_at = now
+                    self._active_attempts.discard(attempt_id)
         return self._snapshot(attempt)
+
+    def _transfer_now(self, attempt: _TransferAttempt, cleanup_verified: bool | None) -> float:
+        """Guard model-only callbacks while sampling an active transfer's clock."""
+
+        sampling = self._model._clock_sampling_attempts
+        sampling_key = (get_ident(), attempt.attempt_id)
+        already_sampling = sampling_key in sampling
+        sampling.add(sampling_key)
+        try:
+            return self._now()
+        except BaseException:
+            if (
+                attempt.state is TransferState.ACTIVE
+                and self._model.attempt(attempt.attempt_id).state is AttemptState.FAILED
+            ):
+                # The callback committed a failure but supplied no valid time.
+                # Preserve its failure at the last validated clock observation.
+                self._settle_nested_model_failure(
+                    attempt, cleanup_verified, self._last_clock_value
+                )
+            raise
+        finally:
+            if not already_sampling:
+                sampling.discard(sampling_key)
+
+    def _settle_nested_model_failure(
+        self, attempt: _TransferAttempt, cleanup_verified: bool | None, now: float
+    ) -> None:
+        attempt.updated_at = now
+        reason = (
+            TransferFailureReason.DURATION_LIMIT
+            if now - attempt.started_at > self._limits.max_duration_seconds
+            else TransferFailureReason.INTERRUPTED
+        )
+        self._settle_failure(attempt, reason, cleanup_verified, now)
 
     def interrupt_transfer(
         self,
@@ -563,7 +759,8 @@ class TransferSimulator:
 
         attempt = self._require_active(attempt_id)
         self._validate_cleanup_observation(cleanup_verified)
-        now = self._now()
+        now = self._transfer_now(attempt, cleanup_verified)
+        attempt = self._require_active(attempt_id)
         attempt.updated_at = now
         reason = (
             TransferFailureReason.DURATION_LIMIT
@@ -676,7 +873,7 @@ class TransferSimulator:
         if model_state is AttemptState.ACTIVE or (
             reconciliation_required and model_state is AttemptState.FAILED
         ):
-            self._model.finish_failed_attempt(
+            self._model._finish_failed_attempt(
                 attempt.attempt_id,
                 reconciliation_required=reconciliation_required,
             )
@@ -727,12 +924,12 @@ class TransferSimulator:
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             raise InvalidTransferClock("injected clock must return a finite number")
         try:
-            finite = math.isfinite(value)
-        except OverflowError:
-            finite = False
-        if not finite:
+            normalized = float(value)
+        except OverflowError as exc:
+            raise InvalidTransferClock("injected clock must return a finite number") from exc
+        if not math.isfinite(normalized):
             raise InvalidTransferClock("injected clock must return a finite number")
-        return float(value)
+        return normalized
 
 
 @dataclass(frozen=True)
@@ -763,11 +960,12 @@ class SyntheticCheckpoint:
         """Rebuild the coupled fixture at its exact saved synthetic clock anchor."""
 
         self._validate()
+        clock_anchor = float(self.clock_anchor)
         if not callable(clock):
             raise InvalidCheckpoint("reconstruction requires a supplied synthetic clock")
         if type(clock_epoch) is not str or clock_epoch != self.clock_epoch:
             raise InvalidCheckpoint("supplied clock epoch does not match the checkpoint")
-        if TransferSimulator._read_clock(clock) != float(self.clock_anchor):
+        if TransferSimulator._read_clock(clock) != clock_anchor:
             raise InvalidCheckpoint("supplied clock must begin at the saved synthetic anchor")
 
         model = Model()
@@ -787,7 +985,7 @@ class SyntheticCheckpoint:
             clock,
             clock_epoch=self.clock_epoch,
         )
-        simulator._last_clock_value = float(self.clock_anchor)
+        simulator._last_clock_value = clock_anchor
         simulator._next_operation_id = self.next_operation_id
         simulator._operations = {
             operation.operation_id: _TransferOperation(
@@ -823,18 +1021,15 @@ class SyntheticCheckpoint:
         def invalid(message: str) -> None:
             raise InvalidCheckpoint(message)
 
-        def finite_number(value: object) -> bool:
-            if isinstance(value, bool) or not isinstance(value, (int, float)):
-                return False
-            try:
-                return math.isfinite(value)
-            except OverflowError:
-                return False
-
         if type(self.clock_epoch) is not str or not self.clock_epoch:
             invalid("checkpoint has no synthetic clock epoch")
-        if not finite_number(self.clock_anchor):
+        # Subclasses can disagree between stored value, comparison and float conversion.
+        if type(self.clock_anchor) not in (int, float) or not _is_finite_number(
+            self.clock_anchor
+        ):
             invalid("checkpoint clock anchor must be finite")
+        if self.clock_anchor != float(self.clock_anchor):
+            invalid("checkpoint clock anchor must be exactly representable as a float")
         if not isinstance(self.limits, TransferLimits):
             invalid("checkpoint is missing explicit transfer limits")
         for name, value in (
@@ -971,9 +1166,9 @@ class SyntheticCheckpoint:
                 if (
                     type(record.transferred_bytes) is not int
                     or not 0 <= record.transferred_bytes <= operation.expected_size_bytes
-                    or not finite_number(record.started_at)
-                    or not finite_number(record.updated_at)
-                    or not finite_number(record.finished_at)
+                    or not _is_finite_number(record.started_at)
+                    or not _is_finite_number(record.updated_at)
+                    or not _is_finite_number(record.finished_at)
                     or record.started_at > record.updated_at
                     or record.updated_at != record.finished_at
                     or record.finished_at > self.clock_anchor
@@ -1091,12 +1286,11 @@ class SyntheticCheckpoint:
                     previous = transfer_records.get(operation.attempt_ids[index - 2])
                     if previous is None:
                         invalid("retry history is missing its previous attempt")
+                    delay = self.limits.backoff_seconds[previous.attempt_number - 1]
                     if (
                         previous.state not in (TransferState.FAILED, TransferState.CLEANED)
                         or previous.failure_reason is TransferFailureReason.SIZE_LIMIT
-                        or record.started_at
-                        < previous.finished_at
-                        + self.limits.backoff_seconds[previous.attempt_number - 1]
+                        or record.started_at - previous.finished_at < delay
                     ):
                         invalid("retry history violates its prior outcome or backoff")
 

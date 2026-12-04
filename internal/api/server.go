@@ -429,7 +429,11 @@ func (s *Server) jobDetail(w http.ResponseWriter, r *http.Request, p rbac.Princi
 			fail(w, 403, "forbidden")
 			return
 		}
-		j, err := s.SQLJobs.CancelForContext(r.Context(), p.TenantID, p.UserID, id)
+		j, err := s.SQLJobs.CancelForSession(r.Context(), p.TenantID, p.UserID, id, jobReadSessionProof(r))
+		if errors.Is(err, jobs.ErrSessionDenied) {
+			fail(w, http.StatusUnauthorized, "unauthorized")
+			return
+		}
 		if errors.Is(err, jobs.ErrNotFound) {
 			fail(w, 404, "not_found")
 			return

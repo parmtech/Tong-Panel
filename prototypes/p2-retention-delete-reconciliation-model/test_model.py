@@ -1,7 +1,13 @@
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import FrozenInstanceError
+from functools import partial
+from threading import Event, Lock
+from unittest.mock import patch
 
 from model import (
+    DeleteBatchIntent,
+    DeleteIntent,
     DeleteIntentDenied,
     DeleteObservation,
     IntentState,
@@ -462,6 +468,184 @@ class RetentionDeleteBatchReconciliationTests(unittest.TestCase):
         self.assertEqual(batch_model.batch_intents, batch_state)
         self.assertIs(batch_model.batch_intents[0], batch)
         self.assertIs(single_model.intents[0], single)
+
+    def test_overlapping_single_and_batch_requests_claim_one_operation_id(self):
+        for first_kind in ("single", "batch"):
+            with self.subTest(first=first_kind):
+                self.assert_one_concurrent_claim(first_kind)
+
+    def assert_one_concurrent_claim(self, first_kind):
+        first_at_construction = Event()
+        second_at_admission = Event()
+
+        class ObservedLock:
+            def __init__(self):
+                self.lock = Lock()
+
+            def __enter__(self):
+                if not self.lock.acquire(blocking=False):
+                    second_at_admission.set()
+                    if not self.lock.acquire(timeout=5):
+                        raise AssertionError("timed out waiting for admission lock")
+
+            def __exit__(self, *exc):
+                self.lock.release()
+
+        with patch("model.Lock", ObservedLock, create=True):
+            model = RetentionDeleteModel()
+        single = (
+            DeleteIntent,
+            partial(model.request_delete, "shared", self.artifacts[0]),
+        )
+        batch = (
+            DeleteBatchIntent,
+            partial(model.request_delete_batch, "shared", self.artifacts),
+        )
+        (first_type, first_request), (second_type, second_request) = (
+            (single, batch) if first_kind == "single" else (batch, single)
+        )
+
+        def construct_first(**fields):
+            first_at_construction.set()
+            self.assertTrue(
+                second_at_admission.wait(5), "second request did not arrive"
+            )
+            return first_type(**fields)
+
+        def construct_second(**fields):
+            # Without a shared lock, both requests have already passed their
+            # namespace checks when the second constructor is reached.
+            second_at_admission.set()
+            return second_type(**fields)
+
+        with (
+            patch("model." + first_type.__name__, new=construct_first),
+            patch("model." + second_type.__name__, new=construct_second),
+            ThreadPoolExecutor(max_workers=2) as workers,
+        ):
+            first = workers.submit(first_request)
+            self.assertTrue(
+                first_at_construction.wait(5), "first request did not arrive"
+            )
+            second = workers.submit(second_request)
+            winner = first.result(timeout=5)
+            with self.assertRaises(DeleteIntentDenied) as denied:
+                second.result(timeout=5)
+
+        self.assertEqual(str(denied.exception), "delete reconciliation denied")
+        self.assertEqual(model.intents + model.batch_intents, (winner,))
+        self.assertIs(first_request(), winner)
+
+
+class RetentionDeleteConcurrentObservationTests(unittest.TestCase):
+    def test_single_observations_preserve_terminal_state_in_both_orders(self):
+        for first_presence in (
+            ObservedPresence.UNKNOWN, ObservedPresence.VERIFIED_ABSENT
+        ):
+            with self.subTest(first=first_presence):
+                self.assert_terminal_observations("single", first_presence)
+
+    def test_batch_observations_preserve_terminal_state_in_both_orders(self):
+        for first_presence in (
+            ObservedPresence.UNKNOWN, ObservedPresence.VERIFIED_ABSENT
+        ):
+            with self.subTest(first=first_presence):
+                self.assert_terminal_observations("batch", first_presence)
+
+    def assert_terminal_observations(self, kind, first_presence):
+        first_at_construction = Event()
+        second_at_transition = Event()
+
+        class ObservedLock:
+            def __init__(self):
+                self.lock = Lock()
+
+            def __enter__(self):
+                if not self.lock.acquire(blocking=False):
+                    second_at_transition.set()
+                    if not self.lock.acquire(timeout=5):
+                        raise AssertionError("timed out waiting for state lock")
+
+            def __exit__(self, *exc):
+                self.lock.release()
+
+        with patch("model.Lock", ObservedLock):
+            model = RetentionDeleteModel()
+        artifacts = (
+            VerifiedArtifact("tenant-a", "artifact-a"),
+            VerifiedArtifact("tenant-a", "artifact-b"),
+        )
+        if kind == "single":
+            intent_type = DeleteIntent
+            request = partial(model.request_delete, "operation", artifacts[0])
+
+            def observe(presence):
+                return model.observe(
+                    "operation", artifacts[0], DeleteObservation(artifacts[0], presence)
+                )
+
+            def presence_of(fields):
+                return fields["last_observation"].presence
+        else:
+            intent_type = DeleteBatchIntent
+            request = partial(model.request_delete_batch, "operation", artifacts)
+
+            def observe(presence):
+                return model.observe_batch(
+                    "operation",
+                    tuple(DeleteObservation(item, presence) for item in artifacts),
+                )
+
+            def presence_of(fields):
+                return fields["last_observations"][0].presence
+
+        request()
+        second_presence = (
+            ObservedPresence.VERIFIED_ABSENT
+            if first_presence is ObservedPresence.UNKNOWN
+            else ObservedPresence.UNKNOWN
+        )
+
+        def construct(**fields):
+            if presence_of(fields) is first_presence:
+                # The first observer has read and checked the old intent. With
+                # no transition lock, the second can commit before this write.
+                first_at_construction.set()
+                self.assertTrue(
+                    second_at_transition.wait(5), "second observer did not arrive"
+                )
+            return intent_type(**fields)
+
+        def observe_second():
+            try:
+                return observe(second_presence)
+            finally:
+                # With no lock, signal only after the second write committed.
+                second_at_transition.set()
+
+        with (
+            patch("model." + intent_type.__name__, new=construct),
+            ThreadPoolExecutor(max_workers=2) as workers,
+        ):
+            first = workers.submit(observe, first_presence)
+            self.assertTrue(
+                first_at_construction.wait(5), "first observer did not arrive"
+            )
+            second = workers.submit(observe_second)
+            first_result = first.result(timeout=5)
+            if first_presence is ObservedPresence.VERIFIED_ABSENT:
+                with self.assertRaises(DeleteIntentDenied) as denied:
+                    second.result(timeout=5)
+                self.assertEqual(str(denied.exception), "delete reconciliation denied")
+                completed = first_result
+            else:
+                self.assertEqual(first_result.state, IntentState.RECONCILIATION_REQUIRED)
+                completed = second.result(timeout=5)
+
+        self.assertEqual(completed.state, IntentState.VERIFIED_ABSENT)
+        self.assertEqual(model.intents + model.batch_intents, (completed,))
+        self.assertIs(request(), completed)
+        self.assertIs(observe(ObservedPresence.VERIFIED_ABSENT), completed)
 
 
 if __name__ == "__main__":

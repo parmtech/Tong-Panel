@@ -76,11 +76,11 @@ def _archive_files(package: Path, option: str, expected: dict[str, tuple[int, tu
         with tarfile.open(fileobj=proc.stdout, mode="r|*") as archive:
             for member in archive:
                 key = _clean_path(member.name)
+                _require(key not in seen, "duplicate archive entry")
+                seen.add(key)
                 if not key:
                     _require(member.isdir(), "archive root is not a directory")
                     continue
-                _require(key not in seen, "duplicate archive entry")
-                seen.add(key)
                 _require(member.uid == 0 and member.gid == 0, "archive owner must be root")
                 _require(member.mode & 0o7000 == 0, "setuid/setgid/sticky archive entry")
                 if member.isdir():

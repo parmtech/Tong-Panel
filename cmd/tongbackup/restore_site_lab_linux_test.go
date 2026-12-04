@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,16 +20,32 @@ import (
 )
 
 func labEncryptedArchive(t *testing.T, tenant string, key []byte) []byte {
+	return labEncryptedArchiveWithMember(t, tenant, key, "nested/index.html")
+}
+
+func labEncryptedArchiveWithMember(t *testing.T, tenant string, key []byte, member string) []byte {
+	t.Helper()
+	body := []byte("private site marker")
+	return labEncryptedArchiveWithHeader(t, tenant, key, tar.Header{Name: member, Mode: 0600, Size: int64(len(body)), Typeflag: tar.TypeReg}, body)
+}
+
+func labEncryptedSymlinkArchive(t *testing.T, tenant string, key []byte, member, target string) []byte {
+	t.Helper()
+	return labEncryptedArchiveWithHeader(t, tenant, key, tar.Header{Name: member, Mode: 0600, Typeflag: tar.TypeSymlink, Linkname: target}, nil)
+}
+
+func labEncryptedArchiveWithHeader(t *testing.T, tenant string, key []byte, header tar.Header, body []byte) []byte {
 	t.Helper()
 	var archive bytes.Buffer
 	gz := gzip.NewWriter(&archive)
 	tw := tar.NewWriter(gz)
-	body := []byte("private site marker")
-	if err := tw.WriteHeader(&tar.Header{Name: "nested/index.html", Mode: 0600, Size: int64(len(body)), Typeflag: tar.TypeReg}); err != nil {
+	if err := tw.WriteHeader(&header); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tw.Write(body); err != nil {
-		t.Fatal(err)
+	if len(body) > 0 {
+		if _, err := tw.Write(body); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := tw.Close(); err != nil {
 		t.Fatal(err)
@@ -128,6 +145,56 @@ func TestRestoreSiteLabFreshRootRoundTripAndDenials(t *testing.T) {
 	}
 }
 
+func TestRestoreSiteLabRejectsAuthenticatedUnsafeArchive(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("lab command refuses root")
+	}
+	t.Setenv("TONG_DISPOSABLE_SITE_RESTORE", "1")
+	parent := t.TempDir()
+	if err := os.Chmod(parent, 0700); err != nil {
+		t.Fatal(err)
+	}
+	keyBytes := bytes.Repeat([]byte{0x75}, 32)
+	key := writeKeyFile(t, parent, "tenant-a.key", keyBytes, 0600)
+	const traversalMarker = "lab-member-secret-marker"
+	const symlinkMarker = "lab-symlink-secret-marker"
+	const symlinkTargetMarker = "lab-symlink-target-secret-marker"
+	for _, tc := range []struct {
+		name    string
+		markers []string
+		sealed  []byte
+	}{
+		{
+			name:    "traversal",
+			markers: []string{traversalMarker},
+			sealed:  labEncryptedArchiveWithMember(t, "tenant-a", keyBytes, "../"+traversalMarker),
+		},
+		{
+			name:    "symlink",
+			markers: []string{symlinkMarker, symlinkTargetMarker},
+			sealed:  labEncryptedSymlinkArchive(t, "tenant-a", keyBytes, symlinkMarker, "../"+symlinkTargetMarker),
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := filepath.Join(parent, "tong-restore-lab-unsafe-"+tc.name)
+			err := runRestoreSiteLab(labArgs(parent, key, "unsafe-"+tc.name, "tenant-a"), bytes.NewReader(tc.sealed))
+			if !errors.Is(err, files.ErrInvalidArchive) {
+				t.Fatalf("unsafe authenticated archive: %v", err)
+			}
+			for _, marker := range tc.markers {
+				if strings.Contains(err.Error(), marker) {
+					t.Fatalf("error disclosed archive marker %q: %v", marker, err)
+				}
+			}
+			for _, artifact := range []string{filepath.Join(root, "site"), filepath.Join(root, tc.markers[0])} {
+				if _, err := os.Lstat(artifact); !os.IsNotExist(err) {
+					t.Fatalf("unsafe archive published artifact %q: %v", artifact, err)
+				}
+			}
+		})
+	}
+}
+
 func TestRestoreSiteLabUmask0777Helper(t *testing.T) {
 	if os.Getenv("TONG_TEST_RESTORE_SITE_LAB_UMASK_HELPER") != "1" {
 		return
@@ -194,8 +261,10 @@ func TestRestoreSiteLabRestrictiveUmaskSubprocessRetainsEvidence(t *testing.T) {
 }
 
 func TestRestoreSiteLabOutcomePreservesUncertainty(t *testing.T) {
-	failure := &os.PathError{Op: "open", Path: "private-filename-and-secret-marker", Err: os.ErrPermission}
 	dir := t.TempDir()
+	privateMarker := filepath.Join(dir, "private-stage-secret-marker")
+	failure := &os.PathError{Op: "open", Path: privateMarker, Err: os.ErrPermission}
+	durabilityFailure := fmt.Errorf("directory sync result: %w: %w", files.ErrPublishedDurabilityUnconfirmed, failure)
 	evidence := filepath.Join(dir, "private-stage-evidence")
 	if err := os.WriteFile(evidence, []byte("retain"), 0600); err != nil {
 		t.Fatal(err)
@@ -203,8 +272,12 @@ func TestRestoreSiteLabOutcomePreservesUncertainty(t *testing.T) {
 	if err := restoreSiteLabOutcome(files.ArchivePublishResult{State: files.ArchivePublicationUnknown, LogicalBytes: 10}, failure); !errors.Is(err, errLabOutcomeUnknown) || !errors.Is(err, failure) {
 		t.Fatalf("unknown: %v", err)
 	}
-	if err := restoreSiteLabOutcome(files.ArchivePublishResult{State: files.ArchivePublished, LogicalBytes: 10}, failure); !errors.Is(err, errLabPublishedUncertain) || !errors.Is(err, failure) {
-		t.Fatalf("published uncertain: %v", err)
+	uncertain := restoreSiteLabOutcome(files.ArchivePublishResult{State: files.ArchivePublished, LogicalBytes: 10}, durabilityFailure)
+	if !errors.Is(uncertain, errLabPublishedUncertain) || !errors.Is(uncertain, files.ErrPublishedDurabilityUnconfirmed) || !errors.Is(uncertain, failure) {
+		t.Fatalf("published uncertainty chain lost: %v", uncertain)
+	}
+	if uncertain.Error() != errLabPublishedUncertain.Error() || strings.Contains(uncertain.Error(), privateMarker) || strings.Contains(uncertain.Error(), "private-stage-secret-marker") {
+		t.Fatalf("published uncertainty exposed private marker: %v", uncertain)
 	}
 	if err := restoreSiteLabOutcome(files.ArchivePublishResult{State: files.ArchiveNotPublished}, failure); !errors.Is(err, failure) {
 		t.Fatalf("not published: %v", err)
@@ -215,7 +288,7 @@ func TestRestoreSiteLabOutcomePreservesUncertainty(t *testing.T) {
 	for _, state := range []files.ArchivePublicationState{files.ArchiveNotPublished, files.ArchivePublished, files.ArchivePublicationUnknown} {
 		err := restoreSiteLabOutcome(files.ArchivePublishResult{State: state}, failure)
 		var pathError *os.PathError
-		if !errors.Is(err, os.ErrPermission) || !errors.As(err, &pathError) || strings.Contains(err.Error(), "private-filename-and-secret-marker") {
+		if !errors.Is(err, os.ErrPermission) || !errors.As(err, &pathError) || strings.Contains(err.Error(), privateMarker) || strings.Contains(err.Error(), "private-stage-secret-marker") {
 			t.Fatalf("unredacted error for state %v: %v", state, err)
 		}
 	}

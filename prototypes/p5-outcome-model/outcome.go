@@ -53,28 +53,29 @@ func Classify(e Evidence) Outcome {
 	return Unknown
 }
 
-// ReplayEvidence records the bindings required to deduplicate an uncertain
-// attempt. SameRequest means tenant, target, action, and immutable payload all
-// match the original attempt; it is not merely a caller-provided key match.
+// ReplayEvidence records facts supplied by the caller for dispatch.
+// When replaying an Unknown outcome, SameRequest means the tenant, target,
+// action, and immutable payload all match the original attempt.
 type ReplayEvidence struct {
 	CurrentlyAuthorized bool
+	TargetNodeEligible  bool
 	SameIdempotencyKey  bool
 	SameTargetNode      bool
 	SameRequest         bool
 	DurableWorkerDedupe bool
 }
 
-// MayReplay reports whether another dispatch is safe under the outcome and
-// explicitly supplied deduplication facts. An Unknown attempt may only be
-// replayed with the same key, target node, and immutable request against a
-// worker with durable dedupe.
+// MayReplay requires current authorization for every dispatch and a positive
+// target eligibility check for the initial dispatch. An Unknown attempt may
+// only be replayed with the same key, target node, and immutable request
+// against a worker with durable dedupe.
 func MayReplay(outcome Outcome, e ReplayEvidence) bool {
 	if !e.CurrentlyAuthorized {
 		return false
 	}
 	switch outcome {
 	case NotDispatched:
-		return true
+		return e.TargetNodeEligible
 	case Unknown:
 		return e.SameIdempotencyKey && e.SameTargetNode && e.SameRequest && e.DurableWorkerDedupe
 	default:

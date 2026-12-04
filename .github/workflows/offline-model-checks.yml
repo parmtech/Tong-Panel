@@ -11,6 +11,7 @@ on:
       - 'prototypes/p2-scheduled-backup-handoff-model/**'
       - 'prototypes/p2-retention-delete-reconciliation-model/**'
       - 'prototypes/p2-restore-generation-consistency-model/**'
+      - 'prototypes/p2-acme-renewal-model/**'
       - 'prototypes/p3-deploy-recovery-model/**'
       - 'prototypes/p4-migration-review/**'
       - 'prototypes/p5-outcome-model/**'
@@ -34,6 +35,7 @@ on:
       - 'prototypes/p2-scheduled-backup-handoff-model/**'
       - 'prototypes/p2-retention-delete-reconciliation-model/**'
       - 'prototypes/p2-restore-generation-consistency-model/**'
+      - 'prototypes/p2-acme-renewal-model/**'
       - 'prototypes/p3-deploy-recovery-model/**'
       - 'prototypes/p4-migration-review/**'
       - 'prototypes/p5-outcome-model/**'
@@ -156,6 +158,19 @@ jobs:
           persist-credentials: false
       - name: Test synthetic restore generation consistency contract
         run: python3 -m unittest discover -s prototypes/p2-restore-generation-consistency-model -p 'test_*.py' -v
+
+  p2-acme-renewal-model:
+    name: P2 ACME renewal state model (synthetic only)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Test synthetic ACME renewal selection invariants
+        run: python3 -m unittest discover -s prototypes/p2-acme-renewal-model -p 'test_*.py' -v
 
   p2-backup-schedule-run-model:
     name: P2 backup schedule-to-run model (synthetic only)

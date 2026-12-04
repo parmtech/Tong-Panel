@@ -29,7 +29,10 @@ func RenderNginxVhost(site SiteRecord, paths HostingPaths) (string, error) {
 		return "", err
 	}
 	root := path.Join(paths.TenantRoot, "tenants", site.TenantID, site.DocumentRoot)
-	socket := path.Join(paths.PHPSocketRoot, site.TenantID, site.SiteID+".sock")
+	socket, err := phpSocketPath(site, paths)
+	if err != nil {
+		return "", err
+	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "server {\n    listen 80;\n    server_name %s;\n    root %s;\n    index index.php index.html;\n\n", strings.Join(domains, " "), root)
 	b.WriteString("    location ^~ /.well-known/acme-challenge/ {\n        try_files $uri =404;\n    }\n\n")

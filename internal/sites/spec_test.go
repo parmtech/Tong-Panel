@@ -12,6 +12,7 @@ func TestNormalizeDomain(t *testing.T) {
 		{"Example.COM", "example.com"},
 		{"www.Example.com.", "www.example.com"},
 		{"xn--bcher-kva.example", "xn--bcher-kva.example"},
+		{"XN--BCHER-KVA.Example.", "xn--bcher-kva.example"},
 	} {
 		got, err := NormalizeDomain(tc.input)
 		if err != nil || got != tc.want {
@@ -25,6 +26,7 @@ func TestNormalizeDomainRejectsAmbiguousOrUnsafeNames(t *testing.T) {
 		"", "localhost", "example", "example..com", "-bad.example", "bad-.example",
 		"*.example.com", "example.com:443", "user@example.com", "127.0.0.1",
 		"2001:db8::1", "exa mple.com", "bücher.example", "example.com..",
+		"\u212A.example", "\u0130.example.",
 		strings.Repeat("a", 64) + ".example",
 	} {
 		if got, err := NormalizeDomain(input); !errors.Is(err, ErrInvalidDomain) || got != "" {

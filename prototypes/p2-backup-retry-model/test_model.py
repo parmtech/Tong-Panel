@@ -1,5 +1,7 @@
 import unittest
 from dataclasses import FrozenInstanceError, replace
+from threading import Event, Thread, current_thread
+from unittest.mock import patch
 
 from model import (
     AttemptState,
@@ -10,10 +12,13 @@ from model import (
     Identity,
     InvalidIdentity,
     InvalidCheckpoint,
+    InvalidKeyReference,
     InvalidTransferClock,
     InvalidTransferPolicy,
+    KeyReferenceBinding,
     Model,
     StaleAttempt,
+    SyntheticKeyReferenceModel,
     TransferAttemptLimit,
     TransferBackoffNotElapsed,
     TransferConcurrencyLimit,
@@ -85,7 +90,1121 @@ def replace_transfer_record(checkpoint, attempt_id, **changes):
     )
 
 
+class SyntheticKeyReferenceModelTests(unittest.TestCase):
+    def setUp(self):
+        self.artifact_a = b"synthetic artifact A"
+        self.artifact_b = b"synthetic artifact B"
+        self.identity_a = identity_for_content(
+            "tenant-a", "backup-a", 1, self.artifact_a
+        )
+        self.identity_b = identity_for_content(
+            "tenant-b", "backup-b", 1, self.artifact_b
+        )
+        self.reference_a = "opaque-ref-a-current"
+        self.reference_b = "opaque-ref-b-current"
+        self.model = SyntheticKeyReferenceModel(
+            (
+                KeyReferenceBinding(self.identity_a, self.reference_a),
+                KeyReferenceBinding(self.identity_b, self.reference_b),
+            )
+        )
+
+    def assert_denied_without_mutation(
+        self, error, identity, reference, artifact
+    ):
+        before = self.model.snapshot()
+        with self.assertRaises(error):
+            self.model.validate(identity, reference, artifact)
+        self.assertIs(self.model.snapshot(), before)
+
+    def test_matching_tenant_artifact_and_reference_pairs_validate(self):
+        before = self.model.snapshot()
+        cases = (
+            (self.identity_a, self.reference_a, self.artifact_a),
+            (self.identity_b, self.reference_b, self.artifact_b),
+        )
+        for identity, reference, artifact in cases:
+            with self.subTest(tenant=identity.tenant_id):
+                self.assertIsNone(self.model.validate(identity, reference, artifact))
+        self.assertIs(self.model.snapshot(), before)
+
+    def test_crossed_tenant_artifact_and_swapped_references_are_denied(self):
+        crossed_tenant = Identity(
+            "tenant-b",
+            self.identity_a.backup_id,
+            self.identity_a.generation,
+            self.identity_a.expected_sha256,
+        )
+        cases = (
+            (
+                "crossed tenant",
+                InvalidKeyReference,
+                crossed_tenant,
+                self.reference_a,
+                self.artifact_a,
+            ),
+            (
+                "crossed artifact",
+                DigestMismatch,
+                self.identity_b,
+                self.reference_b,
+                self.artifact_a,
+            ),
+            (
+                "reference A swapped onto B",
+                InvalidKeyReference,
+                self.identity_b,
+                self.reference_a,
+                self.artifact_b,
+            ),
+            (
+                "reference B swapped onto A",
+                InvalidKeyReference,
+                self.identity_a,
+                self.reference_b,
+                self.artifact_a,
+            ),
+        )
+        for name, error, identity, reference, artifact in cases:
+            with self.subTest(case=name):
+                self.assert_denied_without_mutation(
+                    error, identity, reference, artifact
+                )
+
+    def test_duplicate_tenant_artifact_bindings_are_rejected(self):
+        with self.assertRaises(InvalidKeyReference):
+            SyntheticKeyReferenceModel(
+                (
+                    KeyReferenceBinding(self.identity_a, self.reference_a),
+                    KeyReferenceBinding(self.identity_a, "opaque-ref-a-other"),
+                )
+            )
+
+    def test_missing_wrong_and_rotated_away_references_are_denied(self):
+        # The stale reference is a fixture input that no longer matches the
+        # current binding; this model makes no claim about rotation policy.
+        cases = (
+            ("missing", None),
+            ("wrong", "opaque-ref-unknown"),
+            ("rotated away", "opaque-ref-a-previous"),
+        )
+        for name, reference in cases:
+            with self.subTest(case=name):
+                self.assert_denied_without_mutation(
+                    InvalidKeyReference,
+                    self.identity_a,
+                    reference,
+                    self.artifact_a,
+                )
+
+    def test_corrupted_artifact_is_denied_without_mutation(self):
+        self.assert_denied_without_mutation(
+            DigestMismatch,
+            self.identity_a,
+            self.reference_a,
+            self.artifact_a + b" corrupted",
+        )
+
+
 class BackupRetryModelTests(unittest.TestCase):
+    def _finish_overlapping_publications(self, model, simulator, first, second, contents):
+        """Hold the first current read while a second finisher contends.
+
+        The dictionary captures its result before waiting, so dropping the
+        publication lock reproduces the stale-read overwrite deterministically.
+        All instrumentation is test-local; worker waits and joins are bounded.
+        """
+        current_read = Event()
+        release_first = Event()
+        contender_ready = Event()
+        results = {}
+        errors = {}
+        publication_lock = model._publication_lock
+
+        class ObservedLock:
+            def __enter__(self):
+                if current_thread() is second_worker:
+                    contender_ready.set()
+                if not publication_lock.acquire(timeout=5):
+                    raise RuntimeError("publication lock was not released")
+                return self
+
+            def __exit__(self, *exc):
+                publication_lock.release()
+
+        class PausedCurrent(dict):
+            def get(self, key, default=None):
+                value = super().get(key, default)
+                if current_thread() is first_worker:
+                    current_read.set()
+                    if not release_first.wait(5):
+                        raise RuntimeError("first publication was not released")
+                return value
+
+        def finish(attempt_id):
+            try:
+                results[attempt_id] = simulator.finish_transfer(
+                    attempt_id, contents[attempt_id], cleanup_verified=True
+                )
+            except BaseException as exc:
+                errors[attempt_id] = exc
+            finally:
+                # Also permits the negative control, which bypasses the lock,
+                # to complete the contender before releasing the stale read.
+                if attempt_id == second:
+                    contender_ready.set()
+
+        model._publication_lock = ObservedLock()
+        model._current = PausedCurrent(model._current)
+        first_worker = Thread(target=finish, args=(first,), daemon=True)
+        second_worker = Thread(target=finish, args=(second,), daemon=True)
+        try:
+            first_worker.start()
+            self.assertTrue(current_read.wait(5), "first current read was not reached")
+            second_worker.start()
+            self.assertTrue(contender_ready.wait(5), "second finisher did not contend")
+        finally:
+            release_first.set()
+            first_worker.join(5)
+            if second_worker.ident is not None:
+                second_worker.join(5)
+        self.assertFalse(first_worker.is_alive(), "first finisher did not terminate")
+        self.assertFalse(second_worker.is_alive(), "second finisher did not terminate")
+        self.assertEqual(errors, {})
+        return results
+
+    def test_overlapping_finishes_keep_newest_generation_and_valid_checkpoint(self):
+        for first_generation in (1, 2):
+            with self.subTest(first_generation=first_generation):
+                model, clock, simulator = transfer_simulator(
+                    concurrency=2, clock_epoch="publication-race"
+                )
+                identities = {
+                    generation: identity_for_content(
+                        "tenant-a", "nightly", generation, bytes([generation])
+                    )
+                    for generation in (1, 2)
+                }
+                attempts = {
+                    generation: simulator.start_transfer(identities[generation], 1)
+                    for generation in (1, 2)
+                }
+                for attempt_id in attempts.values():
+                    simulator.report_progress(attempt_id, 1)
+                results = self._finish_overlapping_publications(
+                    model, simulator, attempts[first_generation],
+                    attempts[3 - first_generation],
+                    {attempts[generation]: bytes([generation]) for generation in (1, 2)},
+                )
+                expected_old_transfer = (
+                    TransferState.VERIFIED if first_generation == 1 else TransferState.STALE
+                )
+                expected_old_model = (
+                    AttemptState.VERIFIED if first_generation == 1 else AttemptState.STALE
+                )
+                self.assertEqual(results[attempts[1]].state, expected_old_transfer)
+                self.assertEqual(model.attempt(attempts[1]).state, expected_old_model)
+                self.assertEqual(results[attempts[2]].state, TransferState.VERIFIED)
+                self.assertEqual(model.attempt(attempts[2]).state, AttemptState.VERIFIED)
+                current = model.current("tenant-a", "nightly")
+                self.assertEqual(current.identity, identities[2])
+                self.assertEqual(current.published_by, attempts[2])
+                checkpoint = simulator.checkpoint()
+                rebuilt_model, rebuilt = checkpoint.reconstruct(
+                    FakeClock(clock.value), clock_epoch="publication-race"
+                )
+                self.assertEqual(rebuilt_model.current("tenant-a", "nightly"), current)
+                self.assertEqual(rebuilt.checkpoint(), checkpoint)
+
+    def test_overlapping_conflicting_digests_have_one_verifier_and_valid_checkpoint(self):
+        for first_index in (0, 1):
+            with self.subTest(first_index=first_index):
+                model, clock, simulator = transfer_simulator(
+                    concurrency=2, clock_epoch="digest-race"
+                )
+                contents = (b"a", b"b")
+                identities = [
+                    identity_for_content("tenant-a", "nightly", 1, content)
+                    for content in contents
+                ]
+                attempts = [simulator.start_transfer(identity, 1) for identity in identities]
+                for attempt_id in attempts:
+                    simulator.report_progress(attempt_id, 1)
+                winner, loser = attempts[first_index], attempts[1 - first_index]
+                results = self._finish_overlapping_publications(
+                    model, simulator, winner, loser, dict(zip(attempts, contents))
+                )
+                self.assertEqual(results[winner].state, TransferState.VERIFIED)
+                self.assertEqual(model.attempt(winner).state, AttemptState.VERIFIED)
+                self.assertEqual(results[loser].state, TransferState.CLEANED)
+                self.assertEqual(
+                    results[loser].failure_reason, TransferFailureReason.GENERATION_CONFLICT
+                )
+                self.assertEqual(model.attempt(loser).state, AttemptState.FAILED)
+                self.assertEqual(
+                    sum(result.state is TransferState.VERIFIED for result in results.values()), 1
+                )
+                current = model.current("tenant-a", "nightly")
+                self.assertEqual(current.identity, identities[first_index])
+                self.assertEqual(current.published_by, winner)
+                checkpoint = simulator.checkpoint()
+                rebuilt_model, rebuilt = checkpoint.reconstruct(
+                    FakeClock(clock.value), clock_epoch="digest-race"
+                )
+                self.assertEqual(rebuilt_model.current("tenant-a", "nightly"), current)
+                self.assertEqual(rebuilt.checkpoint(), checkpoint)
+
+    def test_delayed_finish_timestamps_follow_decision_order_and_round_trip(self):
+        cases = (
+            ("lower_generation", (1, 2), (b"a", b"b"), TransferState.STALE),
+            ("higher_generation", (2, 1), (b"a", b"b"), TransferState.VERIFIED),
+            ("conflicting_digest", (1, 1), (b"a", b"b"), TransferState.CLEANED),
+            ("identical_digest", (1, 1), (b"a", b"a"), TransferState.VERIFIED),
+        )
+        for name, generations, contents, expected_delayed_state in cases:
+            with self.subTest(case=name):
+                model, clock, simulator = transfer_simulator(
+                    concurrency=2, clock_epoch="decision-order"
+                )
+                identities = [
+                    identity_for_content("tenant-a", "nightly", generation, content)
+                    for generation, content in zip(generations, contents)
+                ]
+                delayed, winner = [
+                    simulator.start_transfer(identity, 1) for identity in identities
+                ]
+                for attempt_id in (delayed, winner):
+                    simulator.report_progress(attempt_id, 1)
+                paused = Event()
+                release = Event()
+                publication_lock = model._publication_lock
+                results = {}
+                errors = {}
+
+                class PausedBeforeLock:
+                    def __enter__(self):
+                        if current_thread() is delayed_worker:
+                            paused.set()
+                            if not release.wait(5):
+                                raise RuntimeError("delayed finisher was not released")
+                        if not publication_lock.acquire(timeout=5):
+                            raise RuntimeError("publication lock was not released")
+                        return self
+
+                    def __exit__(self, *exc):
+                        publication_lock.release()
+
+                def finish(attempt_id, content):
+                    try:
+                        results[attempt_id] = simulator.finish_transfer(
+                            attempt_id, content, cleanup_verified=True
+                        )
+                    except BaseException as exc:
+                        errors[attempt_id] = exc
+
+                model._publication_lock = PausedBeforeLock()
+                delayed_worker = Thread(target=finish, args=(delayed, contents[0]), daemon=True)
+                winner_worker = Thread(target=finish, args=(winner, contents[1]), daemon=True)
+                clock.advance(1)
+                try:
+                    delayed_worker.start()
+                    self.assertTrue(paused.wait(5), "delayed finisher did not reach boundary")
+                    clock.advance(1)
+                    winner_worker.start()
+                    winner_worker.join(5)
+                    self.assertFalse(winner_worker.is_alive(), "winner did not finish")
+                    self.assertEqual(errors, {})
+                    self.assertEqual(results[winner].state, TransferState.VERIFIED)
+                    clock.advance(1)
+                finally:
+                    release.set()
+                    delayed_worker.join(5)
+                    if winner_worker.ident is not None:
+                        winner_worker.join(5)
+                self.assertFalse(delayed_worker.is_alive(), "delayed finisher did not finish")
+                self.assertEqual(errors, {})
+                self.assertEqual(results[delayed].state, expected_delayed_state)
+                checkpoint = simulator.checkpoint()
+                records = {record.attempt_id: record for record in checkpoint.transfer_attempts}
+                # The winner publishes at 2 and the delayed decision occurs at 3.
+                # Sampling before the boundary backdates the delayed outcome to 1.
+                self.assertEqual(records[winner].finished_at, 2)
+                self.assertEqual(records[delayed].finished_at, 3)
+                self.assertEqual(records[delayed].updated_at, 3)
+                rebuilt_model, rebuilt = checkpoint.reconstruct(
+                    FakeClock(clock.value), clock_epoch="decision-order"
+                )
+                self.assertEqual(rebuilt.checkpoint(), checkpoint)
+                self.assertEqual(
+                    rebuilt_model.current("tenant-a", "nightly"),
+                    model.current("tenant-a", "nightly"),
+                )
+
+    def test_finish_clock_failure_precedes_all_outcome_mutation(self):
+        for invalid in (float("inf"), -1):
+            with self.subTest(clock_value=invalid):
+                content = b"a"
+                model, clock, simulator = transfer_simulator(clock_epoch="finish-clock")
+                identity = identity_for_content("tenant-a", "nightly", 1, content)
+                attempt_id = simulator.start_transfer(identity, 1)
+                simulator.report_progress(attempt_id, 1)
+                before_transfer = simulator.transfer(attempt_id)
+                before_model = model.attempt(attempt_id)
+                clock.value = invalid
+                with self.assertRaises(InvalidTransferClock):
+                    simulator.finish_transfer(attempt_id, content)
+                self.assertEqual(simulator.transfer(attempt_id), before_transfer)
+                self.assertEqual(model.attempt(attempt_id), before_model)
+                self.assertIsNone(model.current("tenant-a", "nightly"))
+                clock.value = 1
+                reads = []
+
+                def one_read_clock():
+                    reads.append(1)
+                    if len(reads) > 1:
+                        raise RuntimeError("unexpected post-decision clock read")
+                    return clock.value
+
+                simulator._clock = one_read_clock
+                self.assertEqual(
+                    simulator.finish_transfer(attempt_id, content).state,
+                    TransferState.VERIFIED,
+                )
+                self.assertEqual(len(reads), 1)
+                checkpoint = simulator.checkpoint()
+                _, rebuilt = checkpoint.reconstruct(FakeClock(1), clock_epoch="finish-clock")
+                self.assertEqual(rebuilt.checkpoint(), checkpoint)
+
+    def test_invalid_normalized_clock_preserves_active_transfer(self):
+        class ConvertedFloat(float):
+            def __new__(cls, result):
+                instance = super().__new__(cls, 1.0)
+                instance.result = result
+                instance.conversions = 0
+                return instance
+
+            def __float__(self):
+                self.conversions += 1
+                return self.result
+
+        class Floatable:
+            def __float__(self):
+                raise AssertionError("non-number clock values must not be converted")
+
+        for action in ("finish", "progress", "interrupt"):
+            for invalid in (
+                ConvertedFloat(float("nan")),
+                ConvertedFloat(float("inf")),
+                ConvertedFloat(float("-inf")),
+                float("nan"),
+                float("inf"),
+                float("-inf"),
+                10**1000,
+                True,
+                False,
+                "1.0",
+                None,
+                Floatable(),
+            ):
+                with self.subTest(action=action, clock_value=invalid):
+                    content = b"a"
+                    model, clock, simulator = transfer_simulator(clock_epoch="normalized-clock")
+                    identity = identity_for_content("tenant-a", "nightly", 1, content)
+                    attempt_id = simulator.start_transfer(identity, 1)
+                    if action != "progress":
+                        simulator.report_progress(attempt_id, 1)
+                    before_transfer = simulator.transfer(attempt_id)
+                    before_model = model.attempt(attempt_id)
+                    before_anchor = simulator._last_clock_value
+                    clock.value = invalid
+                    with self.assertRaises(InvalidTransferClock):
+                        if action == "finish":
+                            simulator.finish_transfer(attempt_id, content)
+                        elif action == "progress":
+                            simulator.report_progress(attempt_id, 1)
+                        else:
+                            simulator.interrupt_transfer(attempt_id, cleanup_verified=True)
+                    if isinstance(invalid, ConvertedFloat):
+                        self.assertEqual(invalid.conversions, 1)
+                    self.assertEqual(simulator.transfer(attempt_id), before_transfer)
+                    self.assertEqual(model.attempt(attempt_id), before_model)
+                    self.assertEqual(simulator._last_clock_value, before_anchor)
+                    self.assertIsNone(model.current("tenant-a", "nightly"))
+
+                    # A valid retry must still use the retained active attempt.
+                    clock.value = 1.0
+                    if action == "interrupt":
+                        result = simulator.interrupt_transfer(attempt_id, cleanup_verified=True)
+                        self.assertEqual(result.state, TransferState.CLEANED)
+                    else:
+                        if action == "progress":
+                            simulator.report_progress(attempt_id, 1)
+                        result = simulator.finish_transfer(attempt_id, content)
+                        self.assertEqual(result.state, TransferState.VERIFIED)
+                    checkpoint = simulator.checkpoint()
+                    _, rebuilt = checkpoint.reconstruct(
+                        FakeClock(1.0), clock_epoch="normalized-clock"
+                    )
+                    self.assertEqual(rebuilt.checkpoint(), checkpoint)
+
+    def test_clock_normalizes_numeric_subclasses_once(self):
+        for base in (int, float):
+            with self.subTest(base=base):
+                conversions = []
+
+                class NumericSample(base):
+                    def __float__(self):
+                        conversions.append(1)
+                        if len(conversions) > 1:
+                            raise AssertionError("clock sample converted more than once")
+                        return 2.0
+
+                clock = FakeClock(NumericSample(1))
+                sample = TransferSimulator._read_clock(clock)
+                self.assertIs(type(sample), float)
+                self.assertEqual(sample, 2.0)
+                self.assertEqual(conversions, [1])
+
+    def test_finish_rejects_oversize_and_incomplete_content_before_hashing(self):
+        class SpoofedLength(bytes):
+            def __len__(self):
+                return 1
+
+        cases = (
+            ("size limit", 1, 64, b"a", b"x" * 65, 1, TransferFailureReason.SIZE_LIMIT),
+            (
+                "spoofed size limit",
+                1,
+                64,
+                b"a",
+                SpoofedLength(b"x" * 65),
+                1,
+                TransferFailureReason.SIZE_LIMIT,
+            ),
+            ("incomplete", 2, 64, b"ab", b"ab", 1, TransferFailureReason.INCOMPLETE),
+        )
+        for name, expected_size, max_size, expected, supplied, progress, reason in cases:
+            with self.subTest(case=name):
+                model, _, simulator = transfer_simulator(max_size=max_size)
+                identity = identity_for_content("tenant-a", "nightly", 1, expected)
+                attempt_id = simulator.start_transfer(identity, expected_size)
+                simulator.report_progress(attempt_id, progress)
+                with patch("model.hashlib.sha256", side_effect=AssertionError("unexpected hash")):
+                    result = simulator.finish_transfer(
+                        attempt_id, supplied, cleanup_verified=True
+                    )
+                self.assertEqual(result.failure_reason, reason)
+                self.assertIsNone(model.current("tenant-a", "nightly"))
+
+    def _run_bounded_call(self, callback):
+        results = []
+        errors = []
+
+        def invoke():
+            try:
+                results.append(callback())
+            except BaseException as exc:
+                errors.append(exc)
+
+        worker = Thread(target=invoke, daemon=True)
+        worker.start()
+        worker.join(3)
+        self.assertFalse(worker.is_alive(), "clock reentry deadlocked transfer")
+        return results, errors
+
+    def _run_bounded_finish(self, simulator, attempt_id, content):
+        return self._run_bounded_call(
+            lambda: simulator.finish_transfer(attempt_id, content, cleanup_verified=True)
+        )
+
+    def test_finish_clock_can_reenter_public_model_publication(self):
+        model, clock, simulator = transfer_simulator()
+        content = b"a"
+        older = identity_for_content("tenant-a", "nightly", 1, content)
+        newer = identity_for_content("tenant-a", "nightly", 2, content)
+        attempt_id = simulator.start_transfer(older, 1)
+        simulator.report_progress(attempt_id, 1)
+        nested = model.begin_attempt(newer)
+
+        def publish_during_clock():
+            simulator._clock = clock
+            model.verify_and_publish(nested, content)
+            return 1
+
+        simulator._clock = publish_during_clock
+        results, errors = self._run_bounded_finish(simulator, attempt_id, content)
+        self.assertEqual(errors, [])
+        self.assertEqual(results[0].state, TransferState.STALE)
+        self.assertEqual(model.current("tenant-a", "nightly").published_by, nested)
+
+    def test_finish_clock_can_complete_progress_before_digest_decision(self):
+        model, clock, simulator = transfer_simulator(clock_epoch="reentrant-progress")
+        content = b"ab"
+        identity = identity_for_content("tenant-a", "nightly", 1, content)
+        attempt_id = simulator.start_transfer(identity, 2)
+        simulator.report_progress(attempt_id, 1)
+        clock.value = 1
+
+        def complete_during_clock():
+            simulator._clock = clock
+            simulator.report_progress(attempt_id, 2)
+            return clock.value
+
+        simulator._clock = complete_during_clock
+        results, errors = self._run_bounded_finish(simulator, attempt_id, content)
+        self.assertEqual(errors, [])
+        self.assertEqual(results[0].state, TransferState.VERIFIED)
+        self.assertEqual(model.current("tenant-a", "nightly").published_by, attempt_id)
+        checkpoint = simulator.checkpoint()
+        _, rebuilt = checkpoint.reconstruct(FakeClock(1), clock_epoch="reentrant-progress")
+        self.assertEqual(rebuilt.checkpoint(), checkpoint)
+
+    def test_finish_clock_reentrant_terminal_outcomes_are_not_overwritten(self):
+        for nested_action in ("same finish", "same interrupt", "other finish"):
+            with self.subTest(action=nested_action):
+                model, clock, simulator = transfer_simulator(
+                    concurrency=2, clock_epoch="reentrant-terminal"
+                )
+                content = b"a"
+                identity = identity_for_content("tenant-a", "nightly", 1, content)
+                attempt_id = simulator.start_transfer(identity, 1)
+                simulator.report_progress(attempt_id, 1)
+                if nested_action == "other finish":
+                    nested_identity = identity_for_content("tenant-a", "nightly", 2, content)
+                    nested = simulator.start_transfer(nested_identity, 1)
+                    simulator.report_progress(nested, 1)
+                else:
+                    nested = attempt_id
+                clock.value = 2
+
+                def terminate_during_clock():
+                    simulator._clock = clock
+                    if nested_action == "same interrupt":
+                        simulator.interrupt_transfer(nested, cleanup_verified=True)
+                    else:
+                        simulator.finish_transfer(nested, content)
+                    clock.advance(1)
+                    return clock.value
+
+                simulator._clock = terminate_during_clock
+                results, errors = self._run_bounded_finish(simulator, attempt_id, content)
+                if nested_action == "other finish":
+                    self.assertEqual(errors, [])
+                    self.assertEqual(results[0].state, TransferState.STALE)
+                else:
+                    self.assertEqual(results, [])
+                    self.assertEqual(len(errors), 1)
+                    self.assertIsInstance(errors[0], AttemptTerminal)
+                    self.assertEqual(
+                        simulator.transfer(attempt_id).state,
+                        TransferState.CLEANED if nested_action == "same interrupt"
+                        else TransferState.VERIFIED,
+                    )
+                checkpoint = simulator.checkpoint()
+                _, rebuilt = checkpoint.reconstruct(FakeClock(3), clock_epoch="reentrant-terminal")
+                self.assertEqual(rebuilt.checkpoint(), checkpoint)
+
+    def test_finish_couples_public_model_failure_from_clock(self):
+        for supplied in (b"X", b"a"):
+            for cleanup in (True, None):
+                with self.subTest(supplied=supplied, cleanup=cleanup):
+                    model, clock, simulator = transfer_simulator(clock_epoch="reentrant-state")
+                    identity = identity_for_content("tenant-a", "nightly", 1, b"a")
+                    attempt_id = simulator.start_transfer(identity, 1)
+                    simulator.report_progress(attempt_id, 1)
+
+                    def fail_during_clock():
+                        simulator._clock = clock
+                        model.finish_failed_attempt(attempt_id, reconciliation_required=False)
+                        return 1
+
+                    simulator._clock = fail_during_clock
+                    if supplied == b"X":
+                        result = simulator.finish_transfer(attempt_id, supplied, cleanup_verified=cleanup)
+                        self.assertEqual(result.failure_reason, TransferFailureReason.DIGEST_MISMATCH)
+                    else:
+                        with self.assertRaises(AttemptTerminal):
+                            simulator.finish_transfer(attempt_id, supplied, cleanup_verified=cleanup)
+                        result = simulator.transfer(attempt_id)
+                        self.assertEqual(result.failure_reason, TransferFailureReason.INTERRUPTED)
+                    self.assertEqual(
+                        result.state, TransferState.CLEANED if cleanup else TransferState.RECONCILIATION_REQUIRED
+                    )
+                    checkpoint = simulator.checkpoint()
+                    _, rebuilt = checkpoint.reconstruct(FakeClock(1), clock_epoch="reentrant-state")
+                    self.assertEqual(rebuilt.checkpoint(), checkpoint)
+                    # A resolved terminal failure releases the sole transfer slot.
+                    clock.value = 1
+                    simulator.start_transfer(identity, 1)
+
+    def test_finish_couples_model_failure_even_when_clock_observation_fails(self):
+        for outcome in ("exception", "nonfinite", "backwards"):
+            with self.subTest(outcome=outcome):
+                model, clock, simulator = transfer_simulator(clock_epoch="failed-clock-state")
+                identity = identity_for_content("tenant-a", "nightly", 1, b"a")
+                attempt_id = simulator.start_transfer(identity, 1)
+                simulator.report_progress(attempt_id, 1)
+
+                def fail_without_valid_time():
+                    model.finish_failed_attempt(attempt_id, reconciliation_required=False)
+                    if outcome == "exception":
+                        raise RuntimeError("clock callback failed")
+                    return float("inf") if outcome == "nonfinite" else -1
+
+                simulator._clock = fail_without_valid_time
+                expected_error = RuntimeError if outcome == "exception" else InvalidTransferClock
+                with self.assertRaises(expected_error):
+                    simulator.finish_transfer(attempt_id, b"a", cleanup_verified=True)
+                self.assertEqual(simulator.transfer(attempt_id).state, TransferState.CLEANED)
+                checkpoint = simulator.checkpoint()
+                self.assertEqual(checkpoint.clock_anchor, 0)
+                _, rebuilt = checkpoint.reconstruct(FakeClock(0), clock_epoch="failed-clock-state")
+                self.assertEqual(rebuilt.checkpoint(), checkpoint)
+                simulator._clock = clock
+                simulator.start_transfer(identity, 1)
+
+    def test_public_model_failure_waits_for_same_attempt_finish_boundary(self):
+        model, clock, simulator = transfer_simulator(clock_epoch="serialized-model-failure")
+        identity = identity_for_content("tenant-a", "nightly", 1, b"a")
+        attempt_id = simulator.start_transfer(identity, 1)
+        simulator.report_progress(attempt_id, 1)
+        clock_entered = Event()
+        release_clock = Event()
+        failure_requested_lock = Event()
+        inner_lock = model._publication_lock
+
+        class ObservedRLock:
+            def __enter__(self):
+                if current_thread().name == "external-model-failure":
+                    failure_requested_lock.set()
+                inner_lock.acquire()
+                return self
+
+            def __exit__(self, *exc):
+                inner_lock.release()
+
+            def acquire(self, *args, **kwargs):
+                return inner_lock.acquire(*args, **kwargs)
+
+            def release(self):
+                return inner_lock.release()
+
+        model._publication_lock = ObservedRLock()
+
+        def blocking_clock():
+            simulator._clock = clock
+            clock_entered.set()
+            if not release_clock.wait(5):
+                raise RuntimeError("finish clock was not released")
+            return 1
+
+        simulator._clock = blocking_clock
+        finish_results = []
+        finish_errors = []
+        model_errors = []
+
+        def finish():
+            try:
+                finish_results.append(simulator.finish_transfer(attempt_id, b"a"))
+            except BaseException as exc:
+                finish_errors.append(exc)
+
+        def fail_model_attempt():
+            try:
+                model.finish_failed_attempt(attempt_id, reconciliation_required=False)
+            except BaseException as exc:
+                model_errors.append(exc)
+
+        finish_worker = Thread(target=finish, daemon=True)
+        failure_worker = Thread(target=fail_model_attempt, name="external-model-failure", daemon=True)
+        finish_worker.start()
+        self.assertTrue(clock_entered.wait(5), "finish did not enter its clock callback")
+        failure_worker.start()
+        try:
+            self.assertTrue(
+                failure_requested_lock.wait(5),
+                "public model failure did not acquire the publication boundary",
+            )
+            self.assertEqual(model.attempt(attempt_id).state, AttemptState.ACTIVE)
+            self.assertEqual(simulator.transfer(attempt_id).state, TransferState.ACTIVE)
+        finally:
+            release_clock.set()
+            finish_worker.join(5)
+            failure_worker.join(5)
+
+        self.assertFalse(finish_worker.is_alive(), "finish worker did not terminate")
+        self.assertFalse(failure_worker.is_alive(), "model failure worker did not terminate")
+        self.assertEqual(finish_errors, [])
+        self.assertEqual(len(finish_results), 1)
+        self.assertEqual(finish_results[0].state, TransferState.VERIFIED)
+        self.assertEqual(len(model_errors), 1)
+        self.assertIsInstance(model_errors[0], AttemptTerminal)
+        self.assertEqual(model.attempt(attempt_id).state, AttemptState.VERIFIED)
+        checkpoint = simulator.checkpoint()
+        _, rebuilt = checkpoint.reconstruct(FakeClock(1), clock_epoch="serialized-model-failure")
+        self.assertEqual(rebuilt.checkpoint(), checkpoint)
+
+    def test_finish_guards_model_only_callback_transitions_before_mutation(self):
+        for transition in ("verify", "reconcile", "stale delete"):
+            for caught in (False, True):
+                for evidence in ("valid", "incomplete", "wrong size", "over duration"):
+                    with self.subTest(transition=transition, caught=caught, evidence=evidence):
+                        model, clock, simulator = transfer_simulator(clock_epoch="guarded-callback")
+                        identity = identity_for_content("tenant-a", "nightly", 1, b"a")
+                        size = 2 if evidence == "wrong size" else 1
+                        attempt_id = simulator.start_transfer(identity, size)
+                        simulator.report_progress(attempt_id, 0 if evidence == "incomplete" else size)
+                        before = simulator.transfer(attempt_id)
+                        clock.value = 6 if evidence == "over duration" else 1
+                        denials = []
+
+                        def model_transition_during_clock():
+                            simulator._clock = clock
+                            try:
+                                if transition == "verify":
+                                    model.verify_and_publish(attempt_id, b"a")
+                                elif transition == "reconcile":
+                                    model.finish_failed_attempt(attempt_id, reconciliation_required=True)
+                                else:
+                                    model.reject_stale_delete(attempt_id)
+                            except AttemptTerminal as exc:
+                                denials.append(exc)
+                                if not caught:
+                                    raise
+                            return clock.value
+
+                        simulator._clock = model_transition_during_clock
+                        results, errors = self._run_bounded_finish(simulator, attempt_id, b"a")
+                        self.assertEqual(len(denials), 1)
+                        if not caught:
+                            self.assertEqual(results, [])
+                            self.assertEqual(len(errors), 1)
+                            self.assertIsInstance(errors[0], AttemptTerminal)
+                            self.assertEqual(model.attempt(attempt_id).state, AttemptState.ACTIVE)
+                            self.assertEqual(simulator.transfer(attempt_id), before)
+                            self.assertIsNone(model.current("tenant-a", "nightly"))
+                            # The denied model mutation leaves the active transfer retryable.
+                            simulator.finish_transfer(attempt_id, b"a", cleanup_verified=True)
+                        else:
+                            self.assertEqual(errors, [])
+                        checkpoint = simulator.checkpoint()
+                        _, rebuilt = checkpoint.reconstruct(
+                            FakeClock(clock.value), clock_epoch="guarded-callback"
+                        )
+                        self.assertEqual(rebuilt.checkpoint(), checkpoint)
+
+    def test_nested_interrupt_cannot_overwrite_nested_verified_finish(self):
+        model, clock, simulator = transfer_simulator(clock_epoch="nested-interrupt-finish")
+        identity = identity_for_content("tenant-a", "nightly", 1, b"a")
+        attempt_id = simulator.start_transfer(identity, 1)
+        simulator.report_progress(attempt_id, 1)
+
+        def interrupt_clock():
+            simulator._clock = clock
+            clock.value = 1
+            simulator.finish_transfer(attempt_id, b"a")
+            clock.advance(1)
+            return clock.value
+
+        def finish_clock():
+            simulator._clock = interrupt_clock
+            simulator.interrupt_transfer(attempt_id, cleanup_verified=True)
+            return clock.value
+
+        simulator._clock = finish_clock
+        results, errors = self._run_bounded_finish(simulator, attempt_id, b"a")
+        self.assertEqual(results, [])
+        self.assertEqual(len(errors), 1)
+        self.assertIsInstance(errors[0], AttemptTerminal)
+        self.assertEqual(simulator.transfer(attempt_id).state, TransferState.VERIFIED)
+        self.assertEqual(model.current("tenant-a", "nightly").published_by, attempt_id)
+        checkpoint = simulator.checkpoint()
+        record = checkpoint.transfer_attempts[0]
+        self.assertEqual((record.updated_at, record.finished_at), (1, 1))
+        _, rebuilt = checkpoint.reconstruct(FakeClock(2), clock_epoch="nested-interrupt-finish")
+        self.assertEqual(rebuilt.checkpoint(), checkpoint)
+
+    def test_progress_clock_cannot_overwrite_nested_terminal_outcome(self):
+        for terminal in ("finish", "interrupt"):
+            with self.subTest(terminal=terminal):
+                model, clock, simulator = transfer_simulator(clock_epoch="progress-terminal")
+                identity = identity_for_content("tenant-a", "nightly", 1, b"a")
+                attempt_id = simulator.start_transfer(identity, 1)
+                simulator.report_progress(attempt_id, 1)
+
+                def terminate_during_progress_clock():
+                    simulator._clock = clock
+                    clock.value = 1
+                    if terminal == "finish":
+                        simulator.finish_transfer(attempt_id, b"a")
+                    else:
+                        simulator.interrupt_transfer(attempt_id, cleanup_verified=True)
+                    clock.advance(1)
+                    return clock.value
+
+                simulator._clock = terminate_during_progress_clock
+                results, errors = self._run_bounded_call(
+                    lambda: simulator.report_progress(attempt_id, 1)
+                )
+                self.assertEqual(results, [])
+                self.assertEqual(len(errors), 1)
+                self.assertIsInstance(errors[0], AttemptTerminal)
+                checkpoint = simulator.checkpoint()
+                record = checkpoint.transfer_attempts[0]
+                self.assertEqual((record.updated_at, record.finished_at), (1, 1))
+                _, rebuilt = checkpoint.reconstruct(FakeClock(2), clock_epoch="progress-terminal")
+                self.assertEqual(rebuilt.checkpoint(), checkpoint)
+
+    def test_progress_clock_preserves_nested_later_cumulative_progress(self):
+        _, clock, simulator = transfer_simulator(clock_epoch="nested-progress")
+        identity = identity_for_content("tenant-a", "nightly", 1, b"ab")
+        attempt_id = simulator.start_transfer(identity, 2)
+
+        def later_progress_during_clock():
+            simulator._clock = clock
+            clock.value = 1
+            simulator.report_progress(attempt_id, 2)
+            clock.advance(1)
+            return clock.value
+
+        simulator._clock = later_progress_during_clock
+        results, errors = self._run_bounded_call(
+            lambda: simulator.report_progress(attempt_id, 1)
+        )
+        self.assertEqual(errors, [])
+        self.assertEqual(results[0].transferred_bytes, 2)
+        self.assertEqual(simulator.finish_transfer(attempt_id, b"ab").state, TransferState.VERIFIED)
+        checkpoint = simulator.checkpoint()
+        _, rebuilt = checkpoint.reconstruct(FakeClock(2), clock_epoch="nested-progress")
+        self.assertEqual(rebuilt.checkpoint(), checkpoint)
+
+    def test_foreign_model_verifier_waits_for_sampling_finish_boundary(self):
+        model, clock, simulator = transfer_simulator(clock_epoch="foreign-verifier")
+        identity = identity_for_content("tenant-a", "nightly", 1, b"a")
+        attempt_id = simulator.start_transfer(identity, 1)
+        simulator.report_progress(attempt_id, 1)
+        clock_entered = Event()
+        release_clock = Event()
+        verifier_requested_lock = Event()
+        inner_lock = model._publication_lock
+        results = []
+        finish_errors = []
+        verifier_errors = []
+
+        class ObservedRLock:
+            def __enter__(self):
+                if current_thread() is verifier:
+                    verifier_requested_lock.set()
+                if not inner_lock.acquire(timeout=5):
+                    raise RuntimeError("publication lock was not released")
+                return self
+
+            def __exit__(self, *exc):
+                inner_lock.release()
+
+        def blocking_clock():
+            simulator._clock = clock
+            clock_entered.set()
+            if not release_clock.wait(5):
+                raise RuntimeError("finish clock was not released")
+            return 1
+
+        def finish():
+            try:
+                results.append(simulator.finish_transfer(attempt_id, b"a"))
+            except BaseException as exc:
+                finish_errors.append(exc)
+
+        def verify():
+            try:
+                model.verify_and_publish(attempt_id, b"a")
+            except BaseException as exc:
+                verifier_errors.append(exc)
+
+        model._publication_lock = ObservedRLock()
+        simulator._clock = blocking_clock
+        finisher = Thread(target=finish, daemon=True)
+        verifier = Thread(target=verify, daemon=True)
+        try:
+            finisher.start()
+            self.assertTrue(clock_entered.wait(3), "finisher did not enter clock")
+            verifier.start()
+            self.assertTrue(
+                verifier_requested_lock.wait(3), "foreign verifier was rejected before requesting lock"
+            )
+            self.assertEqual(verifier_errors, [])
+        finally:
+            release_clock.set()
+            finisher.join(3)
+            if verifier.ident is not None:
+                verifier.join(3)
+        self.assertFalse(finisher.is_alive())
+        self.assertFalse(verifier.is_alive())
+        self.assertEqual(finish_errors, [])
+        self.assertEqual(results[0].state, TransferState.VERIFIED)
+        self.assertEqual(len(verifier_errors), 1)
+        self.assertIsInstance(verifier_errors[0], AttemptTerminal)
+        self.assertEqual(str(verifier_errors[0]), "attempt is already terminal")
+        checkpoint = simulator.checkpoint()
+        _, rebuilt = checkpoint.reconstruct(FakeClock(1), clock_epoch="foreign-verifier")
+        self.assertEqual(rebuilt.checkpoint(), checkpoint)
+
+    def test_progress_and_interrupt_guard_public_model_clock_transitions(self):
+        for operation in ("progress", "interrupt"):
+            for transition in ("verify", "reconcile", "stale delete"):
+                for caught in (False, True):
+                    with self.subTest(operation=operation, transition=transition, caught=caught):
+                        model, clock, simulator = transfer_simulator(clock_epoch="active-clock-guard")
+                        identity = identity_for_content("tenant-a", "nightly", 1, b"a")
+                        attempt_id = simulator.start_transfer(identity, 1)
+                        simulator.report_progress(attempt_id, 1)
+                        before = simulator.transfer(attempt_id)
+                        denials = []
+                        clock.value = 1
+
+                        def mutate_model_during_clock():
+                            simulator._clock = clock
+                            try:
+                                if transition == "verify":
+                                    model.verify_and_publish(attempt_id, b"a")
+                                elif transition == "reconcile":
+                                    model.finish_failed_attempt(attempt_id, reconciliation_required=True)
+                                else:
+                                    model.reject_stale_delete(attempt_id)
+                            except AttemptTerminal as exc:
+                                denials.append(exc)
+                                if not caught:
+                                    raise
+                            return clock.value
+
+                        simulator._clock = mutate_model_during_clock
+                        action = (
+                            lambda: simulator.report_progress(attempt_id, 1)
+                            if operation == "progress"
+                            else simulator.interrupt_transfer(attempt_id, cleanup_verified=True)
+                        )
+                        results, errors = self._run_bounded_call(action)
+                        self.assertEqual(len(denials), 1)
+                        self.assertIsNone(model.current("tenant-a", "nightly"))
+                        if caught:
+                            self.assertEqual(errors, [])
+                            self.assertEqual(
+                                results[0].state,
+                                TransferState.ACTIVE if operation == "progress" else TransferState.CLEANED,
+                            )
+                        else:
+                            self.assertEqual(results, [])
+                            self.assertEqual(len(errors), 1)
+                            self.assertIsInstance(errors[0], AttemptTerminal)
+                            self.assertEqual(model.attempt(attempt_id).state, AttemptState.ACTIVE)
+                            self.assertEqual(simulator.transfer(attempt_id), before)
+                        if simulator.transfer(attempt_id).state is TransferState.ACTIVE:
+                            simulator.interrupt_transfer(attempt_id, cleanup_verified=True)
+                        checkpoint = simulator.checkpoint()
+                        _, rebuilt = checkpoint.reconstruct(FakeClock(1), clock_epoch="active-clock-guard")
+                        self.assertEqual(rebuilt.checkpoint(), checkpoint)
+
+    def test_progress_and_interrupt_couple_allowed_plain_model_clock_failure(self):
+        for operation in ("progress", "interrupt"):
+            for clock_outcome in ("valid", "exception", "nonfinite"):
+                for cleanup in (True, None):
+                    for initial_progress in (0, 1):
+                        with self.subTest(
+                            operation=operation, clock_outcome=clock_outcome,
+                            cleanup=cleanup, initial_progress=initial_progress,
+                        ):
+                            model, clock, simulator = transfer_simulator(clock_epoch="active-clock-failure")
+                            identity = identity_for_content("tenant-a", "nightly", 1, b"a")
+                            attempt_id = simulator.start_transfer(identity, 1)
+                            simulator.report_progress(attempt_id, initial_progress)
+                            clock.value = 1
+
+                            def fail_model_during_clock():
+                                simulator._clock = clock
+                                model.finish_failed_attempt(attempt_id, reconciliation_required=False)
+                                if clock_outcome == "exception":
+                                    raise RuntimeError("clock failed after model failure")
+                                return float("inf") if clock_outcome == "nonfinite" else clock.value
+
+                            simulator._clock = fail_model_during_clock
+                            action = (
+                                lambda: simulator.report_progress(attempt_id, 1, cleanup_verified=cleanup)
+                                if operation == "progress"
+                                else simulator.interrupt_transfer(attempt_id, cleanup_verified=cleanup)
+                            )
+                            results, errors = self._run_bounded_call(action)
+                            if operation == "interrupt" and clock_outcome == "valid":
+                                self.assertEqual(errors, [])
+                                self.assertEqual(len(results), 1)
+                            else:
+                                self.assertEqual(results, [])
+                                self.assertEqual(len(errors), 1)
+                                expected_error = (
+                                    AttemptTerminal if clock_outcome == "valid" else
+                                    RuntimeError if clock_outcome == "exception" else InvalidTransferClock
+                                )
+                                self.assertIsInstance(errors[0], expected_error)
+                            transfer = simulator.transfer(attempt_id)
+                            expected_state = (
+                                TransferState.FAILED if initial_progress == 0 else
+                                TransferState.CLEANED if cleanup else TransferState.RECONCILIATION_REQUIRED
+                            )
+                            self.assertEqual(transfer.state, expected_state)
+                            self.assertEqual(transfer.transferred_bytes, initial_progress)
+                            self.assertEqual(transfer.failure_reason, TransferFailureReason.INTERRUPTED)
+                            checkpoint = simulator.checkpoint()
+                            anchor = 1 if clock_outcome == "valid" else 0
+                            self.assertEqual(checkpoint.clock_anchor, anchor)
+                            _, rebuilt = checkpoint.reconstruct(
+                                FakeClock(anchor), clock_epoch="active-clock-failure"
+                            )
+                            self.assertEqual(rebuilt.checkpoint(), checkpoint)
+                            simulator.start_transfer(identity, 1)
+
+    def test_finish_uses_one_bounded_snapshot_of_exported_subclass_buffer(self):
+        class ExportedBuffer(bytes):
+            def __new__(cls, exported):
+                value = super().__new__(cls, b"x")
+                value.exported = exported
+                return value
+
+            def __buffer__(self, flags):
+                return memoryview(self.exported)
+
+        cases = ((5, b"a", 1), (8, b"a", 1), (8, b"abcdef", 6), (8, b"abcdef", 5))
+        for max_size, expected, progress in cases:
+            with self.subTest(max_size=max_size, expected=expected, progress=progress):
+                model, clock, simulator = transfer_simulator(max_size=max_size)
+                identity = identity_for_content("tenant-a", "nightly", 1, expected)
+                attempt_id = simulator.start_transfer(identity, len(expected))
+                simulator.report_progress(attempt_id, progress)
+                exported = bytearray(b"abcdef")
+                content = ExportedBuffer(exported)
+                self.assertEqual(bytes.__len__(content), 1)
+                self.assertEqual(memoryview(content).nbytes, 6)
+
+                def mutate_buffer_during_clock():
+                    simulator._clock = clock
+                    exported[:] = b"xxxxxx"
+                    if progress < len(expected):
+                        simulator.report_progress(attempt_id, len(expected))
+                    return 1
+
+                simulator._clock = mutate_buffer_during_clock
+                if len(expected) == 1:
+                    with patch("model.hashlib.sha256", side_effect=AssertionError("unexpected hash")):
+                        result = simulator.finish_transfer(attempt_id, content, cleanup_verified=True)
+                    self.assertEqual(
+                        result.failure_reason,
+                        TransferFailureReason.SIZE_LIMIT if max_size == 5
+                        else TransferFailureReason.INCOMPLETE,
+                    )
+                    self.assertIsNone(model.current("tenant-a", "nightly"))
+                else:
+                    result = simulator.finish_transfer(attempt_id, content)
+                    self.assertEqual(result.state, TransferState.VERIFIED)
+                    self.assertEqual(model.current("tenant-a", "nightly").identity, identity)
+
     def test_newer_generation_fences_stale_publish_and_delete(self):
         model = Model()
         older_bytes = b"synthetic generation one"
@@ -334,6 +1453,22 @@ class BackupRetryModelTests(unittest.TestCase):
         with self.assertRaises(InvalidTransferPolicy):
             TransferLimits(64, 5, True, (), 1)
 
+    def test_transfer_limits_reject_duration_outside_finite_clock_range(self):
+        with self.assertRaisesRegex(
+            InvalidTransferPolicy, "max_duration_seconds must be finite and positive"
+        ):
+            TransferLimits(64, 10**400, 1, (), 1)
+
+    def test_transfer_limits_reject_backoff_outside_finite_clock_range(self):
+        with self.assertRaisesRegex(
+            InvalidTransferPolicy, "backoff delays must be finite and non-negative"
+        ):
+            TransferLimits(64, 5, 2, (10**400,), 1)
+        with self.assertRaisesRegex(
+            InvalidTransferPolicy, "backoff delays must be finite and non-negative"
+        ):
+            TransferLimits(64, 5, 2, (-1,), 1)
+
     def test_oversize_transfer_is_terminal_before_any_upload(self):
         model, _, simulator = transfer_simulator(max_size=3)
         content = b"four"
@@ -489,6 +1624,32 @@ class BackupRetryModelTests(unittest.TestCase):
         self.assertEqual(model.attempt(attempt).state, AttemptState.RECONCILIATION_REQUIRED)
         self.assertIsNone(model.current(identity.tenant_id, identity.backup_id))
 
+    def test_retry_requires_elapsed_backoff_at_large_clock_anchor(self):
+        content = b"synthetic retry"
+        identity = fixture_identity("tenant-a-nightly", 1, content)
+        for delay, advance in ((0, 0), (1, 2)):
+            with self.subTest(delay=delay):
+                model, clock, simulator = transfer_simulator(
+                    backoff=(delay,), clock_epoch="large-clock",
+                )
+                clock.value = float(2**53)
+                first = simulator.start_transfer(identity, len(content))
+                simulator.interrupt_transfer(first)
+                if delay:
+                    before = simulator.checkpoint()
+                    with self.assertRaises(TransferBackoffNotElapsed):
+                        simulator.retry_transfer(first)
+                    self.assertEqual(simulator.checkpoint(), before)
+                    self.assertIsNone(model.current(identity.tenant_id, identity.backup_id))
+
+                clock.advance(advance)
+                second = simulator.retry_transfer(first)
+                retry = simulator.transfer(second)
+                self.assertEqual(second, first + 1)
+                self.assertEqual(retry.attempt_number, 2)
+                self.assertEqual(retry.identity, identity)
+                self.assertEqual(retry.expected_size_bytes, len(content))
+
     def test_digest_mismatch_cannot_be_reported_as_verified(self):
         model, _, simulator = transfer_simulator()
         expected = b"same-size expected bytes"
@@ -552,6 +1713,48 @@ class BackupRetryModelTests(unittest.TestCase):
             rebuilt.retry_transfer(attempt)
         self.assertEqual(model.attempt(attempt).state, AttemptState.RECONCILIATION_REQUIRED)
 
+    def test_checkpoint_preserves_full_byte_interruption_without_cleanup_proof(self):
+        """Check interruption state only, not rename/sync or publication recovery."""
+        content = b"synthetic full-byte interrupted transfer payload"
+        identity = fixture_identity("tenant-a-nightly", 1, content)
+        clock_epoch = "fixture-epoch-full-byte-interruption"
+
+        for cleanup_verified in (None, False):
+            with self.subTest(cleanup_verified=cleanup_verified):
+                model, _, simulator = transfer_simulator(clock_epoch=clock_epoch)
+                attempt = simulator.start_transfer(identity, len(content))
+                simulator.report_progress(attempt, len(content))
+                simulator.interrupt_transfer(
+                    attempt, cleanup_verified=cleanup_verified
+                )
+
+                checkpoint = simulator.checkpoint()
+                rebuilt_model, rebuilt = checkpoint.reconstruct(
+                    FakeClock(checkpoint.clock_anchor), clock_epoch=clock_epoch
+                )
+                transfer = rebuilt.transfer(attempt)
+
+                self.assertEqual(transfer.identity, identity)
+                self.assertEqual(transfer.expected_size_bytes, len(content))
+                self.assertEqual(transfer.transferred_bytes, len(content))
+                self.assertEqual(
+                    transfer.failure_reason, TransferFailureReason.INTERRUPTED
+                )
+                self.assertIs(transfer.cleanup_verified, cleanup_verified)
+                self.assertEqual(
+                    transfer.state, TransferState.RECONCILIATION_REQUIRED
+                )
+                self.assertEqual(
+                    rebuilt_model.attempt(attempt).state,
+                    AttemptState.RECONCILIATION_REQUIRED,
+                )
+                self.assertIsNone(model.current(identity.tenant_id, identity.backup_id))
+                self.assertIsNone(
+                    rebuilt_model.current(identity.tenant_id, identity.backup_id)
+                )
+                with self.assertRaises(TransferReconciliationPending):
+                    rebuilt.retry_transfer(attempt)
+
     def test_checkpoint_retains_retry_backoff_attempt_and_concurrency_caps(self):
         content = b"synthetic retry checkpoint payload"
         identity = fixture_identity("tenant-a-weekly", 4, content)
@@ -597,6 +1800,26 @@ class BackupRetryModelTests(unittest.TestCase):
         with self.assertRaises(TransferAttemptLimit):
             terminal_rebuilt.retry_transfer(second)
         self.assertEqual(terminal_model.attempt(second).state, AttemptState.FAILED)
+
+    def test_checkpoint_requires_elapsed_backoff_at_large_clock_anchor(self):
+        content = b"synthetic checkpoint"
+        identity = fixture_identity("tenant-a-nightly", 1, content)
+        _, clock, simulator = transfer_simulator(backoff=(1,), clock_epoch="large-clock")
+        anchor = float(2**53)
+        clock.value = anchor
+        first = simulator.start_transfer(identity, len(content))
+        simulator.interrupt_transfer(first)
+        clock.advance(2)
+        second = simulator.retry_transfer(first)
+        simulator.interrupt_transfer(second)
+
+        checkpoint = simulator.checkpoint()
+        _, rebuilt = checkpoint.reconstruct(FakeClock(clock.value), clock_epoch="large-clock")
+        self.assertEqual(rebuilt.checkpoint(), checkpoint)
+
+        premature = replace_transfer_record(checkpoint, second, started_at=anchor)
+        with self.assertRaisesRegex(InvalidCheckpoint, "backoff"):
+            premature.reconstruct(FakeClock(clock.value), clock_epoch="large-clock")
 
     def test_reconstructed_generation_digest_and_stale_delete_fences_hold(self):
         older_bytes = b"checkpoint generation one"
@@ -1574,6 +2797,26 @@ class BackupRetryModelTests(unittest.TestCase):
             model.attempt(next_attempt)
         self.assertEqual(rebuilt_model.current(identity.tenant_id, identity.backup_id), original_current)
 
+    def test_checkpoint_rejects_non_callable_reconstruction_clock(self):
+        content = b"synthetic checkpoint with invalid reconstruction clock"
+        identity = fixture_identity("tenant-a-clock-input", 1, content)
+        _, _, simulator = transfer_simulator(
+            max_attempts=1,
+            backoff=(),
+            clock_epoch="fixture-epoch-clock-input",
+        )
+        attempt = simulator.start_transfer(identity, len(content))
+        simulator.report_progress(attempt, len(content))
+        simulator.finish_transfer(attempt, content)
+        checkpoint = simulator.checkpoint()
+
+        with self.assertRaises(InvalidCheckpoint) as raised:
+            checkpoint.reconstruct(None, clock_epoch=checkpoint.clock_epoch)
+        self.assertEqual(
+            str(raised.exception),
+            "reconstruction requires a supplied synthetic clock",
+        )
+
     def test_reconstructed_checkpoint_clock_failures_leave_terminal_state_unchanged(self):
         content = b"synthetic terminal checkpoint clock failures"
         identity = fixture_identity("tenant-a-clock-anchor", 1, content)
@@ -1605,6 +2848,112 @@ class BackupRetryModelTests(unittest.TestCase):
 
         rebuilt_clock.value = checkpoint.clock_anchor
         self.assertEqual(rebuilt.checkpoint(), checkpoint)
+
+    def test_checkpoint_rejects_anchor_subclasses_before_clock_sampling(self):
+        class Earlier(float):
+            def __float__(self):
+                return 2.0
+
+        class Changes(float):
+            conversions = 0
+
+            def __float__(self):
+                self.conversions += 1
+                return 3.0 if self.conversions == 1 else float("nan")
+
+        class IntegerAnchor(int):
+            def __float__(self):
+                return 2.0
+
+        content = b"a"
+        _, clock, simulator = transfer_simulator(clock_epoch="anchor-subclasses")
+        identity = identity_for_content("tenant-a", "nightly", 1, content)
+        attempt_id = simulator.start_transfer(identity, 1)
+        simulator.report_progress(attempt_id, 1)
+        clock.value = 3.0
+        simulator.finish_transfer(attempt_id, content)
+        checkpoint = simulator.checkpoint()
+
+        for anchor, supplied in (
+            (Earlier(3.0), 2.0),
+            (Changes(3.0), 3.0),
+            (IntegerAnchor(3), 2.0),
+        ):
+            with self.subTest(anchor_type=type(anchor)):
+                modified = replace(checkpoint, clock_anchor=anchor)
+                with patch.object(FakeClock, "__call__", return_value=supplied) as sample:
+                    with self.assertRaises(InvalidCheckpoint):
+                        modified.reconstruct(FakeClock(), clock_epoch="anchor-subclasses")
+                    sample.assert_not_called()
+                if isinstance(anchor, Changes):
+                    self.assertEqual(anchor.conversions, 0)
+
+        for anchor in (3, 3.0):
+            with self.subTest(valid_anchor_type=type(anchor)):
+                modified = replace(checkpoint, clock_anchor=anchor)
+                _, rebuilt = modified.reconstruct(
+                    FakeClock(3.0), clock_epoch="anchor-subclasses"
+                )
+                self.assertIs(type(rebuilt._last_clock_value), float)
+                self.assertEqual(rebuilt.checkpoint(), checkpoint)
+
+    def test_checkpoint_integer_anchor_must_survive_float_conversion_exactly(self):
+        _, clock, simulator = transfer_simulator(clock_epoch="large-integer-anchor")
+        clock.value = float(2**53)
+        identity = identity_for_content("tenant-a", "nightly", 1, b"a")
+        attempt_id = simulator.start_transfer(identity, 1)
+        simulator.report_progress(attempt_id, 1)
+        simulator.finish_transfer(attempt_id, b"a")
+        checkpoint = simulator.checkpoint()
+
+        # Both downward and upward rounding would change the restored anchor.
+        for anchor in (2**53 + 1, 2**53 + 3):
+            with self.subTest(inexact_anchor=anchor):
+                modified = replace(checkpoint, clock_anchor=anchor)
+                with self.assertRaises(InvalidCheckpoint):
+                    modified._validate()
+                with patch.object(FakeClock, "__call__", return_value=float(anchor)) as sample:
+                    with self.assertRaises(InvalidCheckpoint):
+                        modified.reconstruct(FakeClock(), clock_epoch="large-integer-anchor")
+                    sample.assert_not_called()
+
+        for anchor in (2**53, 2**53 + 2, float(2**53 + 2)):
+            with self.subTest(exact_anchor=anchor):
+                modified = replace(checkpoint, clock_anchor=anchor)
+                _, rebuilt = modified.reconstruct(
+                    FakeClock(float(anchor)), clock_epoch="large-integer-anchor"
+                )
+                self.assertIs(type(rebuilt._last_clock_value), float)
+                self.assertEqual(rebuilt.checkpoint(), modified)
+
+    def test_checkpoint_rejects_invalid_and_overflowing_anchors(self):
+        class Floatable:
+            def __float__(self):
+                raise AssertionError("non-number anchor must not be converted")
+
+        _, _, simulator = transfer_simulator(clock_epoch="invalid-anchors")
+        identity = identity_for_content("tenant-a", "nightly", 1, b"a")
+        attempt_id = simulator.start_transfer(identity, 1)
+        simulator.interrupt_transfer(attempt_id)
+        checkpoint = simulator.checkpoint()
+        for anchor in (
+            float("nan"),
+            float("inf"),
+            float("-inf"),
+            10**1000,
+            True,
+            False,
+            "0.0",
+            None,
+            Floatable(),
+        ):
+            with self.subTest(anchor=anchor):
+                with patch.object(FakeClock, "__call__", return_value=0.0) as sample:
+                    with self.assertRaises(InvalidCheckpoint):
+                        replace(checkpoint, clock_anchor=anchor).reconstruct(
+                            FakeClock(), clock_epoch="invalid-anchors"
+                        )
+                    sample.assert_not_called()
 
     def test_checkpoint_rejects_active_attempts_and_missing_clock_epoch(self):
         content = b"synthetic active checkpoint rejection"

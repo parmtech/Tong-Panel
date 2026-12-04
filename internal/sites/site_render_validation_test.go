@@ -2,9 +2,66 @@ package sites
 
 import (
 	"errors"
+	"path"
 	"strings"
 	"testing"
 )
+
+func TestRenderersEnforcePHPSocketPathLength(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		socketRoot string
+		siteLength int
+		wantLength int
+		wantError  bool
+	}{
+		{"107 bytes", "/run/tong/php", 24, 107, false},
+		{"108 bytes", "/run/tong/php", 25, 108, true},
+		{"maximum IDs", "/run/tong/php", 63, 146, true},
+		{"longer root 107 bytes", "/run/tong/php-long", 19, 107, false},
+		{"longer root 108 bytes", "/run/tong/php-long", 20, 108, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			site := SiteRecord{
+				TenantID: strings.Repeat("t", 63), SiteID: strings.Repeat("s", tc.siteLength),
+				Domains: []DomainClaim{{Name: "example.test", Kind: "primary", OwnershipState: "verified"}},
+			}
+			site.DocumentRoot = path.Join("sites", site.SiteID, "public")
+			paths := HostingPaths{TenantRoot: "/srv/tong", PHPSocketRoot: tc.socketRoot}
+			socket := path.Join(paths.PHPSocketRoot, site.TenantID, site.SiteID+".sock")
+			if len(socket) != tc.wantLength {
+				t.Fatalf("fixture socket length=%d, want %d", len(socket), tc.wantLength)
+			}
+			certDir := path.Join("/etc/tong/certs", site.TenantID, site.SiteID)
+			tls := NginxTLSFiles{
+				CertificateFile: path.Join(certDir, "fullchain.pem"),
+				PrivateKeyFile:  path.Join(certDir, "privkey.pem"),
+			}
+			for _, renderer := range []struct {
+				name string
+				run  func() (string, error)
+				want string
+			}{
+				{"HTTP vhost", func() (string, error) { return RenderNginxVhost(site, paths) }, "fastcgi_pass unix:" + socket + ";"},
+				{"HTTPS vhost", func() (string, error) { return RenderNginxHTTPSVhost(site, paths, tls) }, "fastcgi_pass unix:" + socket + ";"},
+				{"PHP-FPM pool", func() (string, error) { return RenderPHPFPMPool(site, paths) }, "listen = " + socket + "\n"},
+			} {
+				t.Run(renderer.name, func(t *testing.T) {
+					config, err := renderer.run()
+					if tc.wantError {
+						if !errors.Is(err, ErrInvalidHostingPaths) || config != "" {
+							t.Fatalf("render error=%v output=%q, want ErrInvalidHostingPaths and empty output", err, config)
+						}
+						return
+					}
+					if err != nil || !strings.Contains(config, renderer.want) {
+						t.Fatalf("render error=%v output=%q, want complete socket directive %q", err, config, renderer.want)
+					}
+				})
+			}
+		})
+	}
+}
 
 func TestRenderersIgnorePendingAliasesAndKeepPrimaryCanonical(t *testing.T) {
 	site := SiteRecord{

@@ -2,9 +2,12 @@
 import json
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 from pathlib import Path
+from unittest.mock import patch
 
-from p1_gate_audit import REQUIRED, InvalidGateManifest, audit, unique_object
+from p1_gate_audit import REQUIRED, InvalidGateManifest, audit, main, unique_object
 
 
 class P1GateAuditTests(unittest.TestCase):
@@ -26,6 +29,48 @@ class P1GateAuditTests(unittest.TestCase):
         payload = {"schema": 1, "release_candidate": False, "gates": self.entries}
         payload.update(changes)
         self.manifest.write_text(json.dumps(payload), encoding="utf-8")
+
+    def run_cli(self, *args):
+        stdout, stderr = StringIO(), StringIO()
+        script = self.root / "scripts/p1_gate_audit.py"
+        with patch("p1_gate_audit.__file__", str(script)), redirect_stdout(stdout), redirect_stderr(stderr):
+            status = main(list(args))
+        return status, stdout.getvalue(), stderr.getvalue()
+
+    def test_cli_preserves_blocked_exit_codes(self):
+        self.write()
+        for args, expected in [((), 2), (("--expect-blocked",), 0)]:
+            with self.subTest(args=args):
+                status, stdout, stderr = self.run_cli(*args)
+                self.assertEqual((status, stderr), (expected, ""))
+                report = json.loads(stdout)
+                self.assertEqual(report["result"], "blocked")
+                self.assertFalse(report["release_candidate"])
+
+    def test_cli_rejects_invalid_inputs_below_file_size_limit(self):
+        for name, text in (
+            ("malformed JSON", "{"),
+            ("large integer", '{"schema":' + "1" * 5000 + "}"),
+            ("deep arrays", "[" * 4000 + "null" + "]" * 4000),
+        ):
+            with self.subTest(name=name):
+                self.manifest.write_text(text, encoding="utf-8")
+                self.assertLess(self.manifest.stat().st_size, 65536)
+                status, stdout, stderr = self.run_cli("--expect-blocked")
+                self.assertEqual((status, stdout), (3, ""))
+                self.assertEqual([json.loads(line)["result"] for line in stderr.splitlines()], ["invalid"])
+
+    def test_cli_keeps_decoder_limit_errors_generic(self):
+        # Interpreter limits vary, so exercise both exceptions independently of their thresholds.
+        self.write()
+        for failure in (ValueError("integer conversion limit"), RecursionError("nesting limit")):
+            with self.subTest(failure=type(failure).__name__):
+                with patch("p1_gate_audit.json.loads", side_effect=failure):
+                    status, stdout, stderr = self.run_cli()
+                self.assertEqual((status, stdout), (3, ""))
+                self.assertEqual([json.loads(line) for line in stderr.splitlines()], [
+                    {"result": "invalid", "error": "invalid or unreadable gate manifest"}
+                ])
 
     def test_known_blockers_are_audited_not_approved(self):
         self.write()

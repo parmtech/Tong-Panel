@@ -142,12 +142,13 @@ def main():
         if sorted(p.name for p in nonempty.iterdir()) != ["sentinel"] or (nonempty / "sentinel").read_bytes() != b"unchanged":
             raise AssertionError("nonempty root changed")
 
-        # These archives authenticate successfully but contain unsafe entries.
-        # The CLI must reject them without publishing, changing a sibling, or
-        # leaving a stage visible in the post-failure inventory.
+        # These archives authenticate successfully but have invalid archive
+        # contents or encoding. The CLI must reject them without publishing,
+        # changing a sibling, or leaving a stage visible in the post-failure
+        # inventory.
         sibling = root / "outside-sentinel"
         sibling.write_bytes(b"untouched")
-        for kind in ("traversal", "symlink"):
+        for kind in ("traversal", "symlink", "trailing-gzip"):
             raw = io.BytesIO()
             with tarfile.open(fileobj=raw, mode="w:gz") as tar:
                 if kind == "traversal":
@@ -155,19 +156,27 @@ def main():
                     entry = tarfile.TarInfo("../escape")
                     entry.size = len(payload)
                     tar.addfile(entry, io.BytesIO(payload))
-                else:
+                elif kind == "symlink":
                     entry = tarfile.TarInfo("link")
                     entry.type = tarfile.SYMTYPE
                     entry.linkname = "../outside-sentinel"
                     tar.addfile(entry)
+                else:
+                    payload = b"safe archive member"
+                    entry = tarfile.TarInfo("safe.txt")
+                    entry.size = len(payload)
+                    tar.addfile(entry, io.BytesIO(payload))
+            archive = raw.getvalue()
+            if kind == "trailing-gzip":
+                archive += b"unexpected trailing bytes"
             bad_artifact = output / (kind + ".tpbk")
-            run(["encrypt", "--tenant", "tenant-a", "--key-file", str(key), "--output", str(bad_artifact)], raw.getvalue())
+            run(["encrypt", "--tenant", "tenant-a", "--key-file", str(key), "--output", str(bad_artifact)], archive)
             directory = lab(kind)
             run(args(directory), bad_artifact.read_bytes(), success=False)
             if not directory.is_dir() or (directory / "restored").exists():
-                raise AssertionError("unsafe archive published a destination or removed its lab root")
+                raise AssertionError("invalid archive published a destination or removed its lab root")
             if (root / "escape").exists() or (directory / "escape").exists() or sibling.read_bytes() != b"untouched":
-                raise AssertionError("unsafe archive modified an outside path")
+                raise AssertionError("invalid archive modified an outside path")
             inspect_empty_inventory(directory)
 
         target = lab("valid")

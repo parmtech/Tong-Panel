@@ -6,7 +6,6 @@ Uses disposable local state, no credentials from the environment, and no proxy.
 """
 
 import json
-import os
 from pathlib import Path
 import socket
 import subprocess
@@ -15,6 +14,11 @@ import tempfile
 import time
 from urllib.error import HTTPError, URLError
 from urllib.request import ProxyHandler, Request, build_opener
+
+if __name__ == "__main__" and (sys.flags.isolated or getattr(sys.flags, "safe_path", False)):
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from smoke_environment import child_environment
 
 
 HTTP = build_opener(ProxyHandler({}))
@@ -27,9 +31,7 @@ def require(condition, message):
 
 
 def environment(root, address, sqlite=False):
-    result = {key: value for key, value in os.environ.items()
-              if not key.upper().startswith("TONG_")}
-    result.update(TONG_DATA_DIR=str(root / "journal"), TONG_DEV_LISTEN_ADDR=address)
+    result = child_environment(TONG_DATA_DIR=str(root / "journal"), TONG_DEV_LISTEN_ADDR=address)
     if sqlite:
         result.update(TONG_DEV_SQLITE_DB=str(root / "sqlite" / "api.db"),
                       TONG_DEV_TOKEN=TOKEN)

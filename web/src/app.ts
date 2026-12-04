@@ -8,7 +8,7 @@ import { downloadTenantFile, listTenantFilesPage, previewTenantText, FilesExplor
 import { loadMyJobsPage, loadMyJob, MyJobsError, type MyJob } from './my-jobs.mjs';
 
 export {};
-mountACMEPreflight();
+const clearACMEPreflight = mountACMEPreflight(document, (message: string) => clearUnavailableSites(message));
 type Tile = { title: string; icon: string; subtitle: string; stage: string; searchTerms?: string[] };
 const tiles: Tile[] = [
  {title:'Websites',icon:'🌐',subtitle:'Sites & PHP',stage:'P2',searchTerms:['PHP version']},
@@ -25,6 +25,8 @@ const tiles: Tile[] = [
  {title:'Marketplace',icon:'🎁',subtitle:'One-click app recipes',stage:'P3+'},
 ];
 const list = document.querySelector<HTMLElement>('#tiles');
+const availableList = document.querySelector<HTMLElement>('#available-links');
+const availableCount = document.querySelector<HTMLElement>('#available-count');
 const search = document.querySelector<HTMLInputElement>('#search');
 const status = document.querySelector<HTMLElement>('#status');
 const statusVersion = document.querySelector<HTMLElement>('#status-version');
@@ -32,17 +34,34 @@ const statusChecked = document.querySelector<HTMLElement>('#status-checked');
 const refreshStatusButton = document.querySelector<HTMLButtonElement>('#refresh-status');
 const theme = document.querySelector<HTMLButtonElement>('#theme');
 const intro = document.querySelector<HTMLDialogElement>('#intro');
+const introTitle = document.querySelector<HTMLElement>('#dialog-title');
+const closeTourButton = document.querySelector<HTMLButtonElement>('#close-tour');
 const sitePreviewForm = document.querySelector<HTMLFormElement>('#site-preview-form');
 const sitePreviewID = document.querySelector<HTMLInputElement>('#site-preview-id');
 const sitePreviewStatus = document.querySelector<HTMLElement>('#site-preview-status');
 const sitePreviewOutput = document.querySelector<HTMLElement>('#site-preview-output');
 const sitePreviewSubmit = document.querySelector<HTMLButtonElement>('#site-preview-submit');
 let sitePreviewRequest = 0;
+const availableViews = [
+ { title:'File Explorer', target:'files-explorer-title', searchTerms:['files','download'] },
+ { title:'Sites', target:'sites-title', searchTerms:['websites','domains'] },
+ { title:'Jobs', target:'jobs-title', searchTerms:['queue','tasks','status'] },
+];
 const normalizeSearchText = (text: string): string => text.trim().toLowerCase().replace(/\s+/g, ' ');
 const filterText = (text: string): void => {
  if (!list) return;
  list.replaceChildren();
  const needle=normalizeSearchText(text);
+ const shownAvailable=availableViews.filter(view=>normalizeSearchText(`${view.title} ${view.searchTerms.join(' ')}`).includes(needle));
+ if(availableList){
+  availableList.replaceChildren();
+  for(const view of shownAvailable){
+   const item=document.createElement('li');
+   const link=document.createElement('a');link.href=`#${view.target}`;link.textContent=`${view.title} · Read-only`;
+   item.appendChild(link);availableList.appendChild(item);
+  }
+ }
+ if(availableCount)availableCount.textContent=`${shownAvailable.length} read-only view${shownAvailable.length===1?'':'s'} available`;
  const shown=tiles.filter(t=>normalizeSearchText(`${t.title} ${t.subtitle} ${(t.searchTerms ?? []).join(' ')}`).includes(needle));
  for(const t of shown){
    const card=document.createElement('article');card.className='tile';
@@ -60,12 +79,30 @@ theme?.addEventListener('click',()=>{
   const dark=document.documentElement.dataset.theme!=='dark';document.documentElement.dataset.theme=dark?'dark':'light';
   theme.setAttribute('aria-label',dark?'Switch to light mode':'Switch to dark mode');
 });
-document.querySelector('#tour')?.addEventListener('click',()=>intro?.showModal());
-document.querySelector('#close-tour')?.addEventListener('click',()=>intro?.close());
-async function refreshStatus():Promise<void>{
+document.querySelector('#tour')?.addEventListener('click', () => {
+ if (!intro) return;
+ intro.showModal();
+ if (!introTitle || !closeTourButton) return;
+ const outline = getComputedStyle(closeTourButton);
+ const outlineExtent = Math.max(0, parseFloat(outline.outlineWidth) + parseFloat(outline.outlineOffset));
+ const contentBottom = intro.getBoundingClientRect().top + intro.clientTop + intro.clientHeight;
+ // Native autofocus may scroll after this handler. Measure the button at the dialog's scroll origin.
+ const buttonBottomAtStart = closeTourButton.getBoundingClientRect().bottom + intro.scrollTop;
+ if (buttonBottomAtStart + outlineExtent > contentBottom) {
+  intro.scrollTop = 0;
+  introTitle.focus({ preventScroll: true });
+ }
+});
+introTitle?.addEventListener('keydown', event => {
+ // Forward Tab reaches the final action. Reveal its outline, including when the button was partly visible.
+ if (intro && event.key === 'Tab' && !event.shiftKey) intro.scrollTop = intro.scrollHeight;
+});
+closeTourButton?.addEventListener('click',()=>intro?.close());
+async function refreshStatus(manual = false):Promise<void>{
  if(!status || !refreshStatusButton)return;
- refreshStatusButton.disabled=true;refreshStatusButton.setAttribute('aria-busy','true');
  status.textContent='Checking panel process availability…';status.dataset.state='unknown';
+ if (manual && document.activeElement === refreshStatusButton && refreshStatusButton.matches(':focus-visible')) status.focus();
+ refreshStatusButton.disabled=true;refreshStatusButton.setAttribute('aria-busy','true');
  try{
   const result=await loadPanelStatus();
   status.textContent=result.message;status.dataset.state=result.state;
@@ -77,7 +114,7 @@ async function refreshStatus():Promise<void>{
   if(statusChecked)statusChecked.textContent='—';
  }finally{refreshStatusButton.disabled=false;refreshStatusButton.removeAttribute('aria-busy');}
 }
-refreshStatusButton?.addEventListener('click',()=>void refreshStatus());
+refreshStatusButton?.addEventListener('click',()=>void refreshStatus(true));
 void refreshStatus();
 const siteDetails = document.querySelector<HTMLElement>('#site-details');
 const siteDetailsTitle = document.querySelector<HTMLElement>('#site-details-title');
@@ -101,12 +138,19 @@ function clearSiteDatabases(): void {
  ++siteDatabaseRequest; siteDatabaseController?.abort(); siteDatabaseController = undefined;
  selectedSiteID = ''; siteDatabasesList?.replaceChildren(); siteDatabaseCursors = ['']; siteDatabaseNextAfter = '';
  if (siteDatabasePager) siteDatabasePager.hidden = true;
+ if (siteDatabasePrevious) siteDatabasePrevious.disabled = true;
+ if (siteDatabaseNext) siteDatabaseNext.disabled = true;
+ if (siteDatabasePageLabel) siteDatabasePageLabel.textContent = '';
  if (siteDatabasesLoad) siteDatabasesLoad.disabled = true;
  if (siteDatabasesStatus) siteDatabasesStatus.textContent = 'Database metadata not loaded.';
 }
 let siteDetailsRequest = 0;
 let siteDetailsController: AbortController | undefined;
+let siteDetailsOpener: HTMLButtonElement | null = null;
 function clearSiteDetails(): void {
+ const opener = siteDetailsOpener;
+ siteDetailsOpener = null;
+ opener?.setAttribute('aria-expanded', 'false');
  clearSiteDatabases();
  ++siteDetailsRequest; siteDetailsController?.abort(); siteDetailsController = undefined;
  if (siteDetails) siteDetails.hidden = true;
@@ -114,15 +158,27 @@ function clearSiteDetails(): void {
  if (siteDetailsStatus) siteDetailsStatus.textContent = '';
  if (siteDetailsTitle) siteDetailsTitle.textContent = 'Site details';
 }
-siteDetailsClose?.addEventListener('click', clearSiteDetails);
-document.addEventListener('visibilitychange', () => { if (document.hidden) clearSiteDetails(); });
-window.addEventListener('blur', clearSiteDetails);
-async function showSiteDetails(id: string): Promise<void> {
+function closeSiteDetails(): void {
+ const opener = siteDetailsOpener;
  clearSiteDetails();
+ if (opener?.isConnected && !opener.disabled) opener.focus();
+}
+siteDetailsClose?.addEventListener('click', closeSiteDetails);
+siteDetails?.addEventListener('keydown', event => {
+ if (event.key !== 'Escape' || siteDetails.hidden || !siteDetails.contains(document.activeElement)) return;
+ event.preventDefault();
+ closeSiteDetails();
+});
+async function showSiteDetails(id: string, opener: HTMLButtonElement, focusOnOpen: boolean): Promise<void> {
+ clearSiteDetails();
+ siteDetailsOpener = opener;
+ opener.setAttribute('aria-expanded', 'true');
  const request = siteDetailsRequest;
  const controller = new AbortController(); siteDetailsController = controller;
  if (siteDetails) siteDetails.hidden = false;
  if (siteDetailsStatus) siteDetailsStatus.textContent = 'Loading site details…';
+ const initialFocus = document.activeElement;
+ if (focusOnOpen) siteDetailsTitle?.focus();
  try {
   const record = await loadSiteDetails(id, undefined, controller.signal);
   if (request !== siteDetailsRequest || controller.signal.aborted || document.hidden || !document.hasFocus()) return;
@@ -138,13 +194,14 @@ async function showSiteDetails(id: string): Promise<void> {
   selectedSiteID = record.siteID;
   if (siteDatabasesLoad) siteDatabasesLoad.disabled = false;
   if (siteDetailsStatus) siteDetailsStatus.textContent = 'Catalog metadata only; verification status does not confirm current DNS control or provisioned hosting.';
-  siteDetailsTitle?.focus();
+  if (!focusOnOpen && document.activeElement === initialFocus) siteDetailsTitle?.focus();
  } catch (error) {
   if (request !== siteDetailsRequest || controller.signal.aborted) return;
   const message = error instanceof Error ? error.message : 'Site details could not be loaded.';
-  if (message === 'A secure browser session is required to view sites.' || message === 'Your account cannot view sites.') {
-   ++sitesRequest; sitesController?.abort(); sitesList?.replaceChildren(); if (sitesPager) sitesPager.hidden = true;
-   ++sitePreviewRequest; if (sitePreviewOutput) { sitePreviewOutput.hidden = true; sitePreviewOutput.textContent = ''; }
+  if (message === 'This site is not available in your workspace.' ||
+      message === 'A secure browser session is required to view sites.' || message === 'Your account cannot view sites.') {
+   clearUnavailableSites(message);
+   return;
   }
   if (siteDetailsStatus) siteDetailsStatus.textContent = message;
  }
@@ -153,7 +210,13 @@ async function showSiteDatabasePage(cursors: string[]): Promise<void> {
  if (!selectedSiteID || !siteDatabasesStatus || !siteDatabasesList || !siteDatabasesLoad) return;
  const id = selectedSiteID; const request = ++siteDatabaseRequest;
  siteDatabaseController?.abort(); const controller = new AbortController(); siteDatabaseController = controller;
- siteDatabasesLoad.disabled = true; siteDatabasesList.replaceChildren(); if (siteDatabasePager) siteDatabasePager.hidden = true; siteDatabasesStatus.textContent = 'Loading database metadata…';
+ siteDatabasesStatus.textContent = 'Loading database metadata…';
+ if (document.activeElement === siteDatabasesLoad || siteDatabasePager?.contains(document.activeElement)) {
+  siteDatabasesStatus.focus();
+ }
+ siteDatabasesLoad.disabled = true;
+ siteDatabasesList.replaceChildren();
+ if (siteDatabasePager) siteDatabasePager.hidden = true;
  try {
   const page = await loadSiteDatabasePage(id, cursors[cursors.length - 1], undefined, controller.signal);
   const databases = page.databases;
@@ -170,10 +233,9 @@ async function showSiteDatabasePage(cursors: string[]): Promise<void> {
  } catch (error) {
   if (request !== siteDatabaseRequest || controller.signal.aborted) return;
   const message = error instanceof Error ? error.message : 'Database metadata could not be loaded.';
-  if (message === 'A secure browser session is required to view sites.' || message === 'Your account cannot view sites.') {
-   clearSiteDetails(); ++sitesRequest; sitesController?.abort(); sitesList?.replaceChildren(); if (sitesPager) sitesPager.hidden = true;
-   ++sitePreviewRequest; if (sitePreviewOutput) { sitePreviewOutput.hidden = true; sitePreviewOutput.textContent = ''; }
-   if (sitesStatus) { sitesStatus.dataset.state = 'unavailable'; sitesStatus.textContent = message; }
+  if (message === 'This site is not available in your workspace.' ||
+      message === 'A secure browser session is required to view sites.' || message === 'Your account cannot view sites.') {
+   clearUnavailableSites(message);
    return;
   }
   siteDatabasesStatus.textContent = message;
@@ -194,9 +256,50 @@ const sitesNext = document.querySelector<HTMLButtonElement>('#sites-next');
 const sitesPageLabel = document.querySelector<HTMLElement>('#sites-page');
 let sitesCursors = [''], sitesNextAfter = '', sitesRequest = 0;
 let sitesController: AbortController | undefined;
+function focusAfterRemoval(previous: Element | null, fallback: HTMLElement | null): void {
+ if (previous && (!previous.isConnected || previous.closest('[hidden]'))) fallback?.focus();
+}
+function clearUnavailableSites(message: string): void {
+ const focused = document.activeElement;
+ invalidateSessionSensitiveState();
+ if (sitesStatus) { sitesStatus.dataset.state = 'unavailable'; sitesStatus.textContent = message; }
+ focusAfterRemoval(focused, sitesStatus);
+}
+function clearSitesState(resetPrefix = true): void {
+ if (resetPrefix) {
+  sitesPrefix = '';
+  if (sitesPrefixInput) sitesPrefixInput.value = '';
+ }
+ const acmeID = document.querySelector<HTMLInputElement>('#acme-preflight-id');
+ if (acmeID) acmeID.value = '';
+ clearACMEPreflight?.();
+ ++sitesRequest;
+ sitesController?.abort();
+ sitesController = undefined;
+ sitesCursors = [''];
+ sitesNextAfter = '';
+ sitesList?.replaceChildren();
+ sitesList?.removeAttribute('aria-busy');
+ if (sitesPager) sitesPager.hidden = true;
+ if (sitesPrevious) sitesPrevious.disabled = true;
+ if (sitesNext) sitesNext.disabled = true;
+ if (sitesPageLabel) sitesPageLabel.textContent = '';
+ clearSiteDetails();
+ clearSitePreview();
+ if (sitePreviewID) sitePreviewID.value = '';
+ if (sitesStatus) {
+  sitesStatus.dataset.state = 'unavailable';
+  sitesStatus.textContent = 'Sites cleared. Load sites to check your current access.';
+ }
+}
 async function showSites(cursors: string[], moveFocus = false): Promise<void> {
  if (!sitesStatus || !sitesList || !sitesLoad) return;
+ clearACMEPreflight?.();
+ const acmeID = document.querySelector<HTMLInputElement>('#acme-preflight-id');
+ if (acmeID) acmeID.value = '';
  clearSiteDetails();
+ clearSitePreview();
+ if (sitePreviewID) sitePreviewID.value = '';
  const requestedPrefix = sitesPrefix;
  const request = ++sitesRequest; sitesController?.abort(); sitesController = new AbortController();
  const controller = sitesController;
@@ -204,8 +307,13 @@ async function showSites(cursors: string[], moveFocus = false): Promise<void> {
  if (sitesPager) sitesPager.hidden = true;
  sitesStatus.textContent = 'Loading sites…'; sitesStatus.dataset.state = 'loading';
  if (moveFocus) sitesStatus.focus();
+ let deniedStatus = 0;
  try {
-  const page = await loadSitesPage(cursors[cursors.length - 1], undefined, controller.signal, requestedPrefix);
+  const page = await loadSitesPage(cursors[cursors.length - 1], async (input, options) => {
+   const response = await fetch(input, options);
+   if ([401, 403, 404].includes(response.status)) deniedStatus = response.status;
+   return response;
+  }, controller.signal, requestedPrefix);
   if (request !== sitesRequest || controller.signal.aborted) return;
   sitesCursors = cursors; sitesNextAfter = page.next_after;
   for (const site of page.sites) {
@@ -214,14 +322,19 @@ async function showSites(cursors: string[], moveFocus = false): Promise<void> {
    const button = document.createElement('button'); button.type = 'button'; button.textContent = 'Use for preview';
    button.setAttribute('aria-label', `Use ${site.site_id} for preview`);
    button.addEventListener('click', () => {
-    ++sitePreviewRequest;
-    if (sitePreviewOutput) { sitePreviewOutput.hidden = true; sitePreviewOutput.textContent = ''; }
-    if (sitePreviewStatus) { sitePreviewStatus.dataset.state = ''; sitePreviewStatus.textContent = 'No preview loaded.'; }
+    if (request !== sitesRequest || controller.signal.aborted) return;
+    clearSitePreview();
     if (sitePreviewID) { sitePreviewID.value = site.site_id; sitePreviewID.focus(); }
    });
    const details = document.createElement('button'); details.type = 'button'; details.textContent = 'View details';
    details.setAttribute('aria-label', `View details for ${site.site_id}`);
-   details.addEventListener('click', () => { if (request === sitesRequest && !controller.signal.aborted) void showSiteDetails(site.site_id); });
+   details.setAttribute('aria-controls', 'site-details');
+   details.setAttribute('aria-expanded', 'false');
+   details.addEventListener('click', event => {
+    if (request !== sitesRequest || controller.signal.aborted) return;
+    const keyboardActivation = event.detail === 0 && document.activeElement === details;
+    void showSiteDetails(site.site_id, details, keyboardActivation);
+   });
    row.append(label, details, button); sitesList.append(row);
   }
   sitesStatus.dataset.state = page.sites.length ? 'available' : 'empty';
@@ -232,35 +345,56 @@ async function showSites(cursors: string[], moveFocus = false): Promise<void> {
   }
  } catch (error) {
   if (request !== sitesRequest || controller.signal.aborted) return;
-  sitesCursors = ['']; sitesNextAfter = ''; sitesStatus.dataset.state = 'unavailable';
-  sitesStatus.textContent = error instanceof Error ? error.message : 'Sites could not be loaded. Try again.';
+  const message = deniedStatus === 404 ? 'This site is not available in your workspace.' : error instanceof Error ? error.message : 'Sites could not be loaded. Try again.';
+  if (deniedStatus) clearUnavailableSites(message);
+  else {
+   clearSitesState(false);
+   sitesStatus.dataset.state = 'unavailable'; sitesStatus.textContent = message;
+  }
  } finally { if (request === sitesRequest) sitesList.removeAttribute('aria-busy'); }
 }
 sitesFilter?.addEventListener('submit', event => {
  event.preventDefault(); sitesPrefix = sitesPrefixInput?.value ?? '';
- ++sitePreviewRequest; if (sitePreviewOutput) { sitePreviewOutput.hidden = true; sitePreviewOutput.textContent = ''; }
+ clearSitePreview();
  void showSites(['']);
 });
 sitesLoad?.addEventListener('click', () => void showSites(['']));
 sitesPrevious?.addEventListener('click', () => { if (sitesCursors.length > 1) void showSites(sitesCursors.slice(0, -1), true); });
 sitesNext?.addEventListener('click', () => { if (sitesNextAfter) void showSites([...sitesCursors, sitesNextAfter], true); });
+function clearSitePreview(): void {
+ ++sitePreviewRequest;
+ if (sitePreviewOutput) { sitePreviewOutput.hidden = true; sitePreviewOutput.textContent = ''; }
+ if (sitePreviewStatus?.dataset.state) { sitePreviewStatus.dataset.state = ''; sitePreviewStatus.textContent = 'No preview loaded.'; }
+ if (sitePreviewSubmit) { sitePreviewSubmit.disabled = false; sitePreviewSubmit.removeAttribute('aria-busy'); }
+}
+sitePreviewID?.addEventListener('input', clearSitePreview);
 sitePreviewForm?.addEventListener('submit', async (event: SubmitEvent) => {
  event.preventDefault();
  if(!sitePreviewID || !sitePreviewStatus || !sitePreviewOutput || !sitePreviewSubmit)return;
  const request = ++sitePreviewRequest;
- sitePreviewSubmit.disabled=true;sitePreviewSubmit.setAttribute('aria-busy','true');
  sitePreviewStatus.dataset.state='loading';sitePreviewStatus.textContent='Loading read-only preview…';
+ if (document.activeElement === sitePreviewSubmit) sitePreviewStatus.focus();
+ sitePreviewSubmit.disabled=true;sitePreviewSubmit.setAttribute('aria-busy','true');
  sitePreviewOutput.hidden=true;sitePreviewOutput.textContent='';
+ let deniedStatus = 0;
  try{
-  const config=await loadNginxPreview(sitePreviewID.value);
+  const config=await loadNginxPreview(sitePreviewID.value, async (input, options) => {
+   const response = await fetch(input, options);
+   if ([401, 403, 404].includes(response.status)) deniedStatus = response.status;
+   return response;
+  });
   if(request !== sitePreviewRequest)return;
   sitePreviewOutput.textContent=config;sitePreviewOutput.hidden=false;
   sitePreviewStatus.dataset.state='available';sitePreviewStatus.textContent='Preview loaded. Configuration has not been applied.';
  }catch(error){
   if(request !== sitePreviewRequest)return;
+  const message = deniedStatus === 404 ? 'This site is not available in your workspace.' : error instanceof Error ? error.message : 'Preview unavailable. Try again.';
+  if (deniedStatus) invalidateSessionSensitiveState();
   sitePreviewStatus.dataset.state='unavailable';
-  sitePreviewStatus.textContent=error instanceof Error?error.message:'Preview unavailable. Try again.';
- }finally{sitePreviewSubmit.disabled=false;sitePreviewSubmit.removeAttribute('aria-busy');}
+  sitePreviewStatus.textContent=message;
+ } finally {
+  if (request === sitePreviewRequest) { sitePreviewSubmit.disabled = false; sitePreviewSubmit.removeAttribute('aria-busy'); }
+ }
 });
 
 const jobsRefresh = document.querySelector<HTMLButtonElement>('#jobs-refresh');
@@ -276,23 +410,26 @@ const jobDetailTitle = document.querySelector<HTMLElement>('#job-detail-title');
 const jobDetailStatus = document.querySelector<HTMLElement>('#job-detail-status');
 const jobDetailFields = document.querySelector<HTMLDListElement>('#job-detail-fields');
 const jobDetailRetry = document.querySelector<HTMLButtonElement>('#job-detail-retry');
+const jobDetailClose = document.querySelector<HTMLButtonElement>('#job-detail-close');
 let jobsRequest = 0;
 let jobStateScope = '';
 let detailRequest = 0;
 let jobsController: AbortController | undefined;
 let detailController: AbortController | undefined;
-let selectedJob: string | undefined;
+let selectedJob: { id: string; opener: HTMLButtonElement } | undefined;
 let jobsCursors: string[] = [''];
 let jobsNextAfter = '';
 const jobStates = new Map<string, string>();
 
-function renderJobChanges(jobs: MyJob[]): void {
+function renderJobChanges(jobs: MyJob[]): boolean {
  const scope = jobs.length && jobs.every(job => job.requested_by && job.tenant_id === jobs[0].tenant_id && job.requested_by === jobs[0].requested_by)
   ? `${jobs[0].tenant_id}\u0000${jobs[0].requested_by}` : '';
- if(scope !== jobStateScope){
+ const scopeChanged = !scope || scope !== jobStateScope;
+ if(scopeChanged){
+  invalidateSessionSensitiveState(true);
   jobStates.clear(); jobsNotices?.replaceChildren(); jobStateScope = scope;
  }
- if(!scope) return;
+ if(!scope) return scopeChanged;
  const changes: {id:string;kind:string;previous:string;current:string}[] = [];
  for(const job of jobs){
   const previous = jobStates.get(job.id);
@@ -300,7 +437,7 @@ function renderJobChanges(jobs: MyJob[]): void {
   if(!jobStates.has(job.id) && jobStates.size >= 5000) jobStates.delete(jobStates.keys().next().value!);
   jobStates.set(job.id,job.state);
  }
- if(!jobsNotices || changes.length === 0) return;
+ if(!jobsNotices || changes.length === 0) return scopeChanged;
  for(const change of changes){
   const item = document.createElement('li');
   const message = document.createElement('span');
@@ -317,6 +454,7 @@ function renderJobChanges(jobs: MyJob[]): void {
   item.append(message, dismiss); jobsNotices.prepend(item);
  }
  while(jobsNotices.children.length > 5) jobsNotices.lastElementChild?.remove();
+ return scopeChanged;
 }
 
 function jobsErrorCode(error: unknown): string {
@@ -327,7 +465,7 @@ function jobsErrorMessage(code: string): string {
   case 'session_required': return 'A secure browser session is required. Public sign-in is not available in this preview.';
   case 'auth_unconfigured': return 'Job access is not configured on this panel. Public sign-in is not available in this preview.';
   case 'forbidden': return 'Your current session cannot read jobs. Refresh after your access changes.';
-  case 'not_found': return 'This job was not found for your current access. Retry or refresh the list.';
+  case 'not_found': return 'This job is not available in your workspace.';
   case 'jobs_unconfigured': return 'Job storage is not enabled on this panel. Refresh jobs to retry.';
   case 'jobs_unavailable': return 'Job storage is unavailable. Try again.';
   case 'timeout': return 'The job request timed out. Try again.';
@@ -336,7 +474,7 @@ function jobsErrorMessage(code: string): string {
  }
 }
 function isJobAccessFailure(code: string): boolean {
- return code === 'session_required' || code === 'auth_unconfigured' || code === 'forbidden';
+ return code === 'session_required' || code === 'auth_unconfigured' || code === 'forbidden' || code === 'not_found';
 }
 function clearJobDetail(): void {
  selectedJob = undefined;
@@ -348,6 +486,10 @@ function clearJobDetail(): void {
  if(jobDetailRetry) jobDetailRetry.hidden = true;
 }
 function clearJobsForAccessFailure(code: string): void {
+ invalidateSessionSensitiveState();
+ if(jobsStatus) { jobsStatus.textContent = jobsErrorMessage(code); jobsStatus.dataset.state = code; }
+}
+function clearJobsState(): void {
  ++jobsRequest;
  jobsController?.abort();
  jobsList?.replaceChildren();
@@ -357,7 +499,11 @@ function clearJobsForAccessFailure(code: string): void {
  clearJobDetail();
  jobStates.clear(); jobStateScope = '';
  jobsNotices?.replaceChildren();
- if(jobsStatus) { jobsStatus.textContent = jobsErrorMessage(code); jobsStatus.dataset.state = code; }
+ if(jobsStatus) { jobsStatus.textContent = 'Jobs cleared. Refresh jobs to check your current access.'; jobsStatus.dataset.state = ''; }
+ if(jobsPrevious) jobsPrevious.disabled = true;
+ if(jobsNext) jobsNext.disabled = true;
+ if(jobsPage) jobsPage.textContent = '';
+ if(jobDetailTitle) jobDetailTitle.textContent = 'Job details';
  if(jobsRefresh) { jobsRefresh.textContent = 'Refresh jobs'; jobsRefresh.removeAttribute('aria-busy'); }
 }
 function jobDate(raw: string): string {
@@ -376,7 +522,7 @@ function renderJobs(jobs: MyJob[]): void {
   const button = document.createElement('button'); button.type = 'button'; button.textContent = 'View details';
   button.dataset.jobId = job.id; button.setAttribute('aria-label', `View details for job ${job.id}`);
   button.setAttribute('aria-controls', 'job-detail'); button.setAttribute('aria-pressed', 'false');
-  button.addEventListener('click', () => void selectJob(job.id, true));
+  button.addEventListener('click', () => void selectJob(job.id, button, true));
   copy.append(kind, id, summary); row.append(copy, button); jobsList.append(row);
  }
 }
@@ -385,7 +531,7 @@ async function showJobsPage(cursors: string[], moveFocus = false): Promise<void>
  const request = ++jobsRequest;
  jobsController?.abort(); jobsController = new AbortController();
  const controller = jobsController;
- clearJobDetail(); jobsList.replaceChildren(); jobsList.setAttribute('aria-busy', 'true');
+ clearJobDetail(); jobsNotices?.replaceChildren(); jobsList.replaceChildren(); jobsList.setAttribute('aria-busy', 'true');
  if(jobsPagination) jobsPagination.hidden = true;
  jobsRefresh.setAttribute('aria-busy', 'true'); jobsRefresh.textContent = 'Refresh jobs';
  jobsStatus.dataset.state = 'loading'; jobsStatus.textContent = 'Loading jobs for your current session…';
@@ -393,7 +539,14 @@ async function showJobsPage(cursors: string[], moveFocus = false): Promise<void>
  try{
   const page = await loadMyJobsPage(cursors[cursors.length - 1], undefined, {signal: controller.signal});
   if(request !== jobsRequest || controller.signal.aborted) return;
-  renderJobChanges(page.jobs);
+  const scopeChanged = renderJobChanges(page.jobs);
+  if (scopeChanged && cursors.length > 1) {
+   // Ordering cursors are not identity proofs. Discard a page reached with
+   // another or unknown principal's history and fetch the current first page.
+   jobsCursors = ['']; jobsNextAfter = '';
+   await showJobsPage(['']);
+   return;
+  }
   jobsCursors = cursors; jobsNextAfter = page.next_after;
   renderJobs(page.jobs);
   jobsStatus.dataset.state = page.jobs.length ? 'available' : 'empty';
@@ -412,12 +565,12 @@ async function showJobsPage(cursors: string[], moveFocus = false): Promise<void>
   if(request === jobsRequest) { jobsList.removeAttribute('aria-busy'); jobsRefresh.removeAttribute('aria-busy'); }
  }
 }
-async function selectJob(id: string, moveFocus: boolean): Promise<void> {
+async function selectJob(id: string, opener: HTMLButtonElement, moveFocus: boolean): Promise<void> {
  if(!jobDetail || !jobDetailStatus || !jobDetailFields || !jobDetailTitle || !jobDetailRetry) return;
  const request = ++detailRequest;
  detailController?.abort(); detailController = new AbortController();
  const controller = detailController;
- selectedJob = id;
+ selectedJob = { id, opener };
  for(const button of Array.from(jobsList?.querySelectorAll<HTMLButtonElement>('button[data-job-id]') ?? [])) button.setAttribute('aria-pressed', String(button.dataset.jobId === id));
  jobDetail.hidden = false; jobDetail.setAttribute('aria-busy', 'true');
  jobDetailFields.replaceChildren(); jobDetailRetry.hidden = true;
@@ -433,14 +586,25 @@ async function selectJob(id: string, moveFocus: boolean): Promise<void> {
  }catch(error){
   if(request !== detailRequest || controller.signal.aborted) return;
   const code = jobsErrorCode(error);
-  if(isJobAccessFailure(code)) { clearJobsForAccessFailure(code); jobsRefresh?.focus(); return; }
+  if(isJobAccessFailure(code)) {
+   const focused = document.activeElement;
+   clearJobsForAccessFailure(code);
+   focusAfterRemoval(focused, jobsRefresh);
+   return;
+  }
   jobDetailStatus.dataset.state = code; jobDetailStatus.textContent = jobsErrorMessage(code); jobDetailRetry.hidden = false;
  }finally{ if(request === detailRequest) jobDetail.removeAttribute('aria-busy'); }
 }
 jobsRefresh?.addEventListener('click', () => void showJobsPage(['']));
 jobsPrevious?.addEventListener('click', () => { if(jobsCursors.length > 1) void showJobsPage(jobsCursors.slice(0, -1), true); });
 jobsNext?.addEventListener('click', () => { if(jobsNextAfter) void showJobsPage([...jobsCursors, jobsNextAfter], true); });
-jobDetailRetry?.addEventListener('click', () => { if(selectedJob) void selectJob(selectedJob, true); });
+jobDetailRetry?.addEventListener('click', () => { if(selectedJob) void selectJob(selectedJob.id, selectedJob.opener, true); });
+jobDetailClose?.addEventListener('click', () => {
+ const opener = selectedJob?.opener;
+ clearJobDetail();
+ opener?.setAttribute('aria-pressed', 'false');
+ if (opener?.isConnected && !opener.disabled) opener.focus();
+});
 
 const filesPreview = document.querySelector<HTMLElement>('#files-preview');
 const filesPreviewTitle = document.querySelector<HTMLElement>('#files-preview-title');
@@ -459,8 +623,13 @@ function clearFilePreview({ restoreFocus = false }: { restoreFocus?: boolean } =
 }
 // Focus returns only after an explicit close, never after blur/visibility cleanup.
 filesPreviewClose?.addEventListener('click', () => clearFilePreview({ restoreFocus: true }));
-document.addEventListener('visibilitychange', () => { if (document.hidden) clearFilePreview(); });
-window.addEventListener('blur', () => clearFilePreview());
+document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || filesPreview?.hidden) return;
+    const focused = document.activeElement;
+    if (!filesPreview?.contains(focused) && focused !== filesPreviewReturnFocus) return;
+    event.preventDefault();
+    clearFilePreview({ restoreFocus: true });
+});
 const filesFilter = document.querySelector<HTMLFormElement>('#files-filter');
 const filesPrefixInput = document.querySelector<HTMLInputElement>('#files-prefix');
 let filesPrefix = '';
@@ -504,7 +673,7 @@ function renderFilesBreadcrumbs() {
             filesPath = filesPath.slice(0, index);
             filesPrefix = '';
             if (filesPrefixInput) filesPrefixInput.value = '';
-            void refreshFiles();
+            void refreshFiles([''], null, button);
         });
         filesBreadcrumbs.append(button);
     });
@@ -535,7 +704,7 @@ function renderFilesEntries(entries: FileEntry[]): void {
                 filesPath = [...filesPath, entry.name];
                 filesPrefix = '';
                 if (filesPrefixInput) filesPrefixInput.value = '';
-                void refreshFiles();
+                void refreshFiles([''], null, open);
             });
             item.append(open);
         }
@@ -563,27 +732,30 @@ function renderFilesEntries(entries: FileEntry[]): void {
         filesList.append(empty);
     }
 }
-async function refreshFiles(history: string[] = [''], returnFocus: HTMLButtonElement | null = null) {
+async function refreshFiles(history: string[] = [''], returnFocus: HTMLButtonElement | null = null, statusTrigger?: HTMLButtonElement) {
     if (!filesRefresh || !filesStatus || !filesList)
         return;
     clearFilePreview();
     const requestID = ++filesRequestID;
     const requestedPath = filesPath.join('/');
     const requestedPrefix = filesPrefix;
-    if (filesDisplayedPath !== requestedPath || filesDisplayedPrefix !== requestedPrefix) {
+    filesStatus.dataset.state = 'loading';
+    filesStatus.textContent = 'Loading files…';
+    if (statusTrigger && document.activeElement === statusTrigger && statusTrigger.matches(':focus-visible')) {
+        filesStatus.focus();
+    }
+    { // A refresh may run under a different session, including at the same path.
         filesList.replaceChildren();
         filesDisplayedPath = null;
         filesDisplayedPrefix = null;
         filesNextAfter = '';
         filesHistory = [''];
-        renderFilesBreadcrumbs();
+        if (filesBreadcrumbs) filesBreadcrumbs.textContent = 'Files';
     }
     filesRefresh.disabled = true;
     filesRefresh.setAttribute('aria-busy', 'true');
     if (filesNext) filesNext.disabled = true;
     if (filesPrevious) filesPrevious.disabled = true;
-    filesStatus.dataset.state = 'loading';
-    filesStatus.textContent = 'Loading files…';
     try {
         const page = await listTenantFilesPage(requestedPath, history[history.length - 1], fetch, undefined, requestedPrefix);
         if (requestID !== filesRequestID) return;
@@ -597,20 +769,12 @@ async function refreshFiles(history: string[] = [''], returnFocus: HTMLButtonEle
         renderFilesBreadcrumbs();
         renderFilesEntries(entries);
         filesStatus.dataset.state = 'available';
-        filesStatus.textContent = `Page ${filesHistory.length}: ${entries.length} ${entries.length === 1 ? 'item' : 'items'}. Folder changes may affect results; refresh to restart. Links are never followed.${filesNextAfter && filesHistory.length >= maxFilesPages ? ' Page limit reached; refresh to restart.' : ''}`;
+        filesStatus.textContent = `Folder ${requestedPath || 'Files'}. Page ${filesHistory.length}: ${entries.length} ${entries.length === 1 ? 'item' : 'items'}. Folder changes may affect results; refresh to restart. Links are never followed.${filesNextAfter && filesHistory.length >= maxFilesPages ? ' Page limit reached; refresh to restart.' : ''}`;
     }
     catch (error) {
         if (requestID !== filesRequestID) return;
-        renderFilesBreadcrumbs();
-        if (filesDisplayedPath !== requestedPath || filesDisplayedPrefix !== requestedPrefix || (error instanceof FilesExplorerError && (error.status === 401 || error.status === 403))) {
-            filesList.replaceChildren();
-            filesDisplayedPath = null;
-            filesDisplayedPrefix = null;
-            filesHistory = [''];
-            filesNextAfter = '';
-        }
-        if (filesPrevious) filesPrevious.disabled = filesDisplayedPath === null || filesHistory.length <= 1;
-        if (filesNext) filesNext.disabled = filesDisplayedPath === null || !filesNextAfter || filesHistory.length >= maxFilesPages;
+        const restorePagerFocus = returnFocus && (document.activeElement === document.body || document.activeElement === returnFocus);
+        if (clearFilesOnDenial(error) && restorePagerFocus) filesRefresh.focus();
         filesStatus.dataset.state = 'unavailable';
         filesStatus.textContent = error instanceof Error ? error.message : 'Files could not be loaded. Try again.';
     }
@@ -641,19 +805,38 @@ filesPrevious?.addEventListener('click', () => {
         void refreshFiles(filesHistory.slice(0, -1), document.activeElement === filesPrevious ? filesPrevious : null);
     }
 });
-function clearFilesOnDenial(error: unknown): void {
-    if (!(error instanceof FilesExplorerError) || (error.status !== 401 && error.status !== 403)) return;
+function clearFilesOnDenial(error: unknown): boolean {
+    if (!(error instanceof FilesExplorerError) || ![401, 403, 404].includes(error.status)) return false;
+    invalidateSessionSensitiveState();
+    return true;
+}
+function clearFilesState(): void {
     clearFilePreview();
     filesRequestID++;
     if (filesRefresh) { filesRefresh.disabled = false; filesRefresh.removeAttribute('aria-busy'); }
     filesList?.replaceChildren();
     filesDisplayedPath = null;
     filesDisplayedPrefix = null;
+    filesPath = [];
+    filesPrefix = '';
+    if (filesPrefixInput) filesPrefixInput.value = '';
     filesHistory = [''];
     filesNextAfter = '';
+    renderFilesBreadcrumbs();
     if (filesPrevious) filesPrevious.disabled = true;
     if (filesNext) filesNext.disabled = true;
+    if (filesStatus) { filesStatus.dataset.state = ''; filesStatus.textContent = 'Files cleared. Refresh files to check your current access.'; }
 }
+// A denial or focus loss is a boundary for every tenant-scoped panel. Each
+// cleanup advances its request generation before stale responses can publish.
+function invalidateSessionSensitiveState(preserveJobs = false): void {
+    clearSitesState();
+    if (!preserveJobs) clearJobsState();
+    clearFilesState();
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) invalidateSessionSensitiveState(); });
+window.addEventListener('blur', () => invalidateSessionSensitiveState());
+window.addEventListener('pagehide', () => invalidateSessionSensitiveState());
 async function showFilePreview(name: string, rowPath: string, returnFocus: HTMLButtonElement): Promise<void> {
     clearFilePreview();
     filesPreviewReturnFocus = returnFocus;
@@ -675,6 +858,17 @@ async function showFilePreview(name: string, rowPath: string, returnFocus: HTMLB
 }
 async function downloadFile(name: string, button: HTMLButtonElement, rowPath: string): Promise<void> {
     const requestID = filesRequestID;
+    const focusStatus = document.activeElement === button && button.matches(':focus-visible') ? filesStatus : null;
+    let restoreButton = focusStatus !== null;
+    const cancelFocusReturn = () => { restoreButton = false; };
+    if (filesStatus) {
+        filesStatus.dataset.state = 'loading';
+        filesStatus.textContent = 'Downloading file…';
+    }
+    if (focusStatus) {
+        focusStatus.focus();
+        focusStatus.addEventListener('blur', cancelFocusReturn, { once: true });
+    }
     button.disabled = true;
     try {
         const file = await downloadTenantFile(rowPath ? `${rowPath}/${name}` : name);
@@ -695,16 +889,23 @@ async function downloadFile(name: string, button: HTMLButtonElement, rowPath: st
     }
     catch (error) {
         if (requestID !== filesRequestID || filesPath.join('/') !== rowPath) return;
+        const focused = document.activeElement;
+        const focusInFiles = filesStatus?.closest('.files-explorer')?.contains(focused);
         clearFilePreview();
         clearFilesOnDenial(error);
         if (filesStatus) {
             filesStatus.dataset.state = 'unavailable';
             filesStatus.textContent = error instanceof Error ? error.message : 'The file could not be downloaded. Try again.';
+            if (focusInFiles && focused && (!focused.isConnected || focused.closest('[hidden]'))) filesStatus.focus();
         }
     }
     finally {
         button.disabled = false;
+        focusStatus?.removeEventListener('blur', cancelFocusReturn);
+        if (restoreButton && requestID === filesRequestID && button.isConnected && document.activeElement === focusStatus) {
+            button.focus();
+        }
     }
 }
-filesRefresh?.addEventListener('click', () => void refreshFiles());
+filesRefresh?.addEventListener('click', () => void refreshFiles([''], null, filesRefresh));
 renderFilesBreadcrumbs();

@@ -1,6 +1,7 @@
 package review
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -41,12 +42,63 @@ func currentFor(plan Plan, review Review) ExecutionContext {
 
 func TestRevalidateAcceptsUnchangedReviewedScope(t *testing.T) {
 	plan := samplePlan()
-	review, err := RecordReview(plan, "operator-opaque-1", "policy-3")
+	review, err := RecordReview(plan, " operator-opaque-1 ", "\tpolicy-3\t")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := Revalidate(plan, review, currentFor(plan, review)); err != nil {
 		t.Fatalf("Revalidate() error = %v", err)
+	}
+}
+
+func TestReviewScopeRoundTripsValidUnicode(t *testing.T) {
+	plan := samplePlan()
+	const principal = " opérateur-\uFFFD "
+	const policy = "\t改訂-\uFFFD\t"
+	receipt, err := RecordReview(plan, principal, policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(receipt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded Review
+	if err := json.Unmarshal(encoded, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if decoded != receipt || decoded.PrincipalID != principal || decoded.PolicyRevision != policy {
+		t.Fatalf("review scope changed across JSON round trip: %+v", decoded)
+	}
+	if err := Revalidate(plan, decoded, currentFor(plan, receipt)); err != nil {
+		t.Fatalf("Revalidate() rejected unchanged Unicode scope: %v", err)
+	}
+}
+
+func TestReviewRejectsInvalidUTF8Scope(t *testing.T) {
+	plan := samplePlan()
+	receipt, err := RecordReview(plan, "operator", "policy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, principal, policy string
+		want                    error
+	}{
+		{"malformed principal", "operator-\xff", "policy", ErrAuthorityChanged},
+		{"malformed policy revision", "operator", "policy-\xfe", ErrPolicyChanged},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := RecordReview(plan, tc.principal, tc.policy)
+			if !errors.Is(err, ErrInvalidPlan) || got != (Review{}) {
+				t.Errorf("RecordReview() returned (%+v, %v), want empty review and ErrInvalidPlan", got, err)
+			}
+			malformed := receipt
+			malformed.PrincipalID, malformed.PolicyRevision = tc.principal, tc.policy
+			if err := Revalidate(plan, malformed, currentFor(plan, malformed)); !errors.Is(err, tc.want) {
+				t.Errorf("Revalidate() error = %v, want %v", err, tc.want)
+			}
+		})
 	}
 }
 
@@ -94,6 +146,7 @@ func TestRevalidateRejectsChangedAuthority(t *testing.T) {
 		"destination":            func(c *ExecutionContext) { c.DestinationID = "other-host" },
 		"missing destination":    func(c *ExecutionContext) { c.DestinationID = " " },
 		"principal":              func(c *ExecutionContext) { c.PrincipalID = "other-operator" },
+		"principal padding":      func(c *ExecutionContext) { c.PrincipalID += " " },
 		"missing principal":      func(c *ExecutionContext) { c.PrincipalID = " " },
 		"authorized tenant":      func(c *ExecutionContext) { c.Authorization.TenantID = "other-tenant" },
 		"authorized destination": func(c *ExecutionContext) { c.Authorization.DestinationID = "other-host" },
@@ -149,6 +202,9 @@ func TestRevalidateRejectsStalePolicyRevision(t *testing.T) {
 		"authorization revision is stale": func(current *ExecutionContext) {
 			current.Authorization.PolicyRevision = "policy-4"
 		},
+		"context revision padding": func(current *ExecutionContext) {
+			current.PolicyRevision += "\t"
+		},
 	}
 	for name, mutate := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -176,7 +232,13 @@ func TestRevalidateRequiresCurrentAuthorization(t *testing.T) {
 
 func TestCanonicalHashesIgnoreActionAndDependencyPermutation(t *testing.T) {
 	plan := samplePlan()
-	plan.Actions = append(plan.Actions, Action{Ref: "step-3", Kind: "create_db", ObjectRef: "db-opaque-1", DependsOn: []string{"step-1", "step-2"}})
+	plan.ID = "移行-\uFFFD"
+	plan.Actions[0].Ref = "étape-1"
+	plan.Actions[1].DependsOn[0] = plan.Actions[0].Ref
+	plan.Actions = append(plan.Actions, Action{
+		Ref: "step-3", Kind: "create_db", ObjectRef: "db-opaque-1",
+		DependsOn: []string{plan.Actions[0].Ref, plan.Actions[1].Ref},
+	})
 	review, err := RecordReview(plan, "operator-opaque-1", "policy-3")
 	if err != nil {
 		t.Fatal(err)
@@ -185,6 +247,71 @@ func TestCanonicalHashesIgnoreActionAndDependencyPermutation(t *testing.T) {
 	plan.Actions[0].DependsOn[0], plan.Actions[0].DependsOn[1] = plan.Actions[0].DependsOn[1], plan.Actions[0].DependsOn[0]
 	if err := Revalidate(plan, review, currentFor(plan, review)); err != nil {
 		t.Fatalf("Revalidate() rejected reordered equivalent plan: %v", err)
+	}
+}
+
+func TestCanonicalHashesTreatNilAndEmptyDependenciesEquivalently(t *testing.T) {
+	nilDependencies := samplePlan()
+	nilDependencies.Actions[0].DependsOn = nil
+	original, err := RecordReview(nilDependencies, "operator-opaque-1", "policy-3")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	emptyDependencies := samplePlan()
+	emptyDependencies.Actions[0].DependsOn = []string{}
+	if emptyDependencies.Actions[0].DependsOn == nil || len(emptyDependencies.Actions[0].DependsOn) != 0 {
+		t.Fatal("empty-dependency fixture must be a non-nil empty slice")
+	}
+	equivalent, err := RecordReview(emptyDependencies, "operator-opaque-1", "policy-3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if equivalent != original {
+		t.Fatalf("review for empty dependencies = %+v, want same receipt as nil dependencies %+v", equivalent, original)
+	}
+	if err := Revalidate(emptyDependencies, original, currentFor(emptyDependencies, original)); err != nil {
+		t.Fatalf("Revalidate() rejected empty dependencies against the nil-dependency review: %v", err)
+	}
+}
+
+func TestReviewRejectsInvalidUTF8BeforeFingerprinting(t *testing.T) {
+	plan := samplePlan()
+	review, err := RecordReview(plan, "operator-opaque-1", "policy-3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	current := currentFor(plan, review)
+	fields := map[string]func(*Plan) *string{
+		"plan ID":            func(p *Plan) *string { return &p.ID },
+		"tenant ID":          func(p *Plan) *string { return &p.TenantID },
+		"source digest":      func(p *Plan) *string { return &p.SourceSHA256 },
+		"parser version":     func(p *Plan) *string { return &p.ParserVersion },
+		"destination ID":     func(p *Plan) *string { return &p.DestinationID },
+		"inventory revision": func(p *Plan) *string { return &p.InventoryRevision },
+		"action ref":         func(p *Plan) *string { return &p.Actions[1].Ref },
+		"action kind":        func(p *Plan) *string { return &p.Actions[0].Kind },
+		"object ref":         func(p *Plan) *string { return &p.Actions[0].ObjectRef },
+		"expected revision":  func(p *Plan) *string { return &p.Actions[0].ExpectedRevision },
+		"dependency ref":     func(p *Plan) *string { return &p.Actions[1].DependsOn[0] },
+	}
+	for name, field := range fields {
+		t.Run(name, func(t *testing.T) {
+			plan := samplePlan()
+			value := field(&plan)
+			prefix := (*value)[:len(*value)-1]
+			// Both bytes would encode as the same JSON replacement character.
+			for _, suffix := range []string{"\xfe", "\xff"} {
+				*value = prefix + suffix
+				got, err := RecordReview(plan, review.PrincipalID, review.PolicyRevision)
+				if !errors.Is(err, ErrInvalidPlan) || got != (Review{}) {
+					t.Errorf("RecordReview() with byte %x returned (%+v, %v), want empty review and ErrInvalidPlan", suffix, got, err)
+				}
+				if err := Revalidate(plan, review, current); !errors.Is(err, ErrInvalidPlan) {
+					t.Errorf("Revalidate() with byte %x returned %v, want ErrInvalidPlan", suffix, err)
+				}
+			}
+		})
 	}
 }
 
@@ -265,6 +392,34 @@ func TestRecordReviewRejectsThreeActionDependencyCycle(t *testing.T) {
 	}
 }
 
+func TestReviewRejectsCycleInDisconnectedComponent(t *testing.T) {
+	cyclic := samplePlan()
+	// The original two actions form a separate acyclic component.
+	cyclic.Actions = append(cyclic.Actions,
+		Action{Ref: "step-3", Kind: "create_db", ObjectRef: "db-opaque-1", DependsOn: []string{"step-4"}},
+		Action{Ref: "step-4", Kind: "create_db_user", ObjectRef: "user-opaque-1", DependsOn: []string{"step-3"}},
+	)
+	got, err := RecordReview(cyclic, "operator-opaque-1", "policy-3")
+	if !errors.Is(err, ErrInvalidPlan) || got != (Review{}) {
+		t.Errorf("RecordReview() with disconnected cycle returned (%+v, %v), want empty review and ErrInvalidPlan", got, err)
+	}
+
+	repaired := cyclic
+	repaired.Actions = append([]Action(nil), cyclic.Actions...)
+	repaired.Actions[2].DependsOn = nil // Remove step-3's dependency on step-4.
+	receipt, err := RecordReview(repaired, "operator-opaque-1", "policy-3")
+	if err != nil {
+		t.Fatalf("RecordReview() after removing one cycle edge: %v", err)
+	}
+	current := currentFor(repaired, receipt)
+	if err := Revalidate(repaired, receipt, current); err != nil {
+		t.Fatalf("Revalidate() after removing one cycle edge: %v", err)
+	}
+	if err := Revalidate(cyclic, receipt, current); !errors.Is(err, ErrInvalidPlan) {
+		t.Errorf("Revalidate() with disconnected cycle = %v, want ErrInvalidPlan", err)
+	}
+}
+
 func TestRevalidateRejectsInconsistentReviewSnapshot(t *testing.T) {
 	plan := samplePlan()
 	review, err := RecordReview(plan, "operator-opaque-1", "policy-3")
@@ -302,6 +457,32 @@ func TestRecordReviewRejectsBlankScope(t *testing.T) {
 	}
 	if _, err := RecordReview(plan, "operator-opaque-1", "\t"); !errors.Is(err, ErrInvalidPlan) {
 		t.Fatalf("RecordReview() with blank policy revision error = %v, want ErrInvalidPlan", err)
+	}
+}
+
+func TestRevalidateRejectsMatchingBlankScope(t *testing.T) {
+	plan := samplePlan()
+	review, err := RecordReview(plan, "operator-opaque-1", "policy-3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name, principal, policy string
+		want                    error
+	}{
+		{"empty principal", "", review.PolicyRevision, ErrAuthorityChanged},
+		{"whitespace principal", " \t", review.PolicyRevision, ErrAuthorityChanged},
+		{"empty policy revision", review.PrincipalID, "", ErrPolicyChanged},
+		{"whitespace policy revision", review.PrincipalID, "\t ", ErrPolicyChanged},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			receipt := review
+			receipt.PrincipalID = test.principal
+			receipt.PolicyRevision = test.policy
+			if err := Revalidate(plan, receipt, currentFor(plan, receipt)); !errors.Is(err, test.want) {
+				t.Fatalf("Revalidate() error = %v, want %v", err, test.want)
+			}
+		})
 	}
 }
 

@@ -106,8 +106,29 @@ func TestArchiveResultRetainsCountAfterDurabilityFailure(t *testing.T) {
 		if !errors.Is(err, ErrPublishedDurabilityUnconfirmed) || result.State != ArchivePublished || result.LogicalBytes != 7 {
 			t.Fatalf("sync %d result=%+v err=%v", failAt, result, err)
 		}
-		if _, err := os.Stat(filepath.Join(dir, dest, "asset")); err != nil {
-			t.Fatalf("published file absent: %v", err)
+		destination := filepath.Join(dir, dest)
+		destinationInfo, err := os.Stat(destination)
+		if err != nil || !destinationInfo.IsDir() || destinationInfo.Mode().Perm() != 0700 {
+			t.Fatalf("published destination mode after sync %d: info=%v err=%v", failAt, destinationInfo, err)
+		}
+		asset := filepath.Join(destination, "asset")
+		assetInfo, err := os.Stat(asset)
+		if err != nil || !assetInfo.Mode().IsRegular() || assetInfo.Mode().Perm() != 0600 {
+			t.Fatalf("published asset mode after sync %d: info=%v err=%v", failAt, assetInfo, err)
+		}
+		data, err := os.ReadFile(asset)
+		if err != nil || !bytes.Equal(data, []byte("1234567")) {
+			t.Fatalf("published asset bytes after sync %d: %q err=%v", failAt, data, err)
+		}
+
+		retainedStages, err := root.CountRetainedArchiveStages(context.Background())
+		if err != nil {
+			t.Fatalf("inventory retained stages after sync %d: %v", failAt, err)
+		}
+		// This is only the inventory API's bounded best-effort snapshot; zero
+		// stages do not prove durability, publication reconciliation, or quota safety.
+		if retainedStages != 0 {
+			t.Fatalf("retained-stage inventory after sync %d = %d, want 0 (snapshot only; not proof of durability, reconciliation, or quota safety)", failAt, retainedStages)
 		}
 	}
 }

@@ -56,6 +56,9 @@ func Open(path string) (*Store, error) {
 	if err = json.Unmarshal(b, &s.items); err != nil {
 		return nil, fmt.Errorf("invalid job journal: %w", err)
 	}
+	if s.items == nil {
+		return nil, errors.New("invalid job journal: expected an array")
+	}
 	for _, j := range s.items {
 		if j.ID == "" || j.TenantID == "" || j.Kind != KindNoop {
 			return nil, errors.New("invalid job record")

@@ -2,10 +2,10 @@ name: Current API contract checks
 on:
   workflow_dispatch:
   pull_request:
-    paths: ['**/*.go', 'go.mod', 'go.sum', 'api/**', 'tools/openapi-check/**', '.github/workflows/api-contract-checks.yml']
+    paths: ['**/*.go', 'go.mod', 'go.sum', 'api/**', 'tools/openapi-check/**', 'internal/database/migrations/**', '.github/workflows/api-contract-checks.yml']
   push:
     branches: [main]
-    paths: ['**/*.go', 'go.mod', 'go.sum', 'api/**', 'tools/openapi-check/**', '.github/workflows/api-contract-checks.yml']
+    paths: ['**/*.go', 'go.mod', 'go.sum', 'api/**', 'tools/openapi-check/**', 'internal/database/migrations/**', '.github/workflows/api-contract-checks.yml']
 permissions:
   contents: read
 jobs:

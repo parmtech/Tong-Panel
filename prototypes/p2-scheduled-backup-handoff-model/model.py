@@ -7,6 +7,7 @@ schedule-run and backup-retry fixture contracts in memory only.
 from __future__ import annotations
 
 from dataclasses import dataclass, is_dataclass
+from threading import RLock
 from typing import Protocol
 
 
@@ -76,10 +77,13 @@ class RunToBackupHandoffModel:
         self._schedule_runs = schedule_runs
         self._backup_identity_type = backup_identity_type
         self._bindings: dict[tuple[str, str, str], ScheduledBackupBinding] = {}
+        # Caller-supplied equality methods may read the current bindings.
+        self._bindings_lock = RLock()
 
     @property
     def bindings(self) -> tuple[ScheduledBackupBinding, ...]:
-        return tuple(self._bindings.values())
+        with self._bindings_lock:
+            return tuple(self._bindings.values())
 
     def bind(
         self,
@@ -97,8 +101,20 @@ class RunToBackupHandoffModel:
         """
 
         registration = self._registration(schedule_ref)
+        try:
+            registration_tenant = registration.tenant_id
+            registration_schedule = registration.schedule_id
+            registration_revision = registration.revision
+        except Exception as exc:
+            raise ScheduledBackupHandoffDenied() from exc
+        if any(
+            type(value) is not str or value == ""
+            for value in (registration_tenant, registration_schedule, registration_revision)
+        ):
+            raise ScheduledBackupHandoffDenied()
+
         identity_tenant = _require_backup_identity(identity, self._backup_identity_type)
-        if identity_tenant != registration.tenant_id:
+        if identity_tenant != registration_tenant:
             raise ScheduledBackupHandoffDenied()
         if type(occurrence_token) is not str or occurrence_token == "":
             raise ScheduledBackupHandoffDenied()
@@ -114,24 +130,53 @@ class RunToBackupHandoffModel:
                 snapshot_revision=snapshot_revision,
             )
 
-        key = (run.tenant_id, run.schedule_id, run.occurrence_token)
-        existing = self._bindings.get(key)
-        if existing is not None:
-            if (
-                existing.run == run
-                and existing.identity == identity
-                and existing.expected_size_bytes == expected_size_bytes
-            ):
-                return existing
+        try:
+            run_id = run.run_id
+            run_tenant = run.tenant_id
+            run_schedule = run.schedule_id
+            run_occurrence = run.occurrence_token
+            run_revision = run.revision
+        except Exception as exc:
+            raise ScheduledBackupHandoffDenied() from exc
+        if any(
+            type(value) is not str or value == ""
+            for value in (run_id, run_tenant, run_schedule, run_occurrence, run_revision)
+        ):
+            raise ScheduledBackupHandoffDenied()
+        if (
+            run_tenant != registration_tenant
+            or run_schedule != registration_schedule
+            or run_occurrence != occurrence_token
+            or run_revision != registration_revision
+            or (
+                snapshot_revision is not _UNSET
+                and (
+                    type(snapshot_revision) is not str
+                    or run_revision != snapshot_revision
+                )
+            )
+        ):
             raise ScheduledBackupHandoffDenied()
 
-        binding = ScheduledBackupBinding(
-            run=run,
-            identity=identity,
-            expected_size_bytes=expected_size_bytes,
-        )
-        self._bindings[key] = binding
-        return binding
+        key = (run_tenant, run_schedule, run_occurrence)
+        with self._bindings_lock:
+            existing = self._bindings.get(key)
+            if existing is not None:
+                if (
+                    existing.run == run
+                    and existing.identity == identity
+                    and existing.expected_size_bytes == expected_size_bytes
+                ):
+                    return existing
+                raise ScheduledBackupHandoffDenied()
+
+            binding = ScheduledBackupBinding(
+                run=run,
+                identity=identity,
+                expected_size_bytes=expected_size_bytes,
+            )
+            self._bindings[key] = binding
+            return binding
 
     def _registration(self, schedule_ref: object) -> object:
         if type(schedule_ref) is not str or schedule_ref == "":

@@ -49,16 +49,20 @@ class DpkgCrashRecoveryLab(DpkgFailureRecoveryLab):
         self.assert_payload_version("2")
         self.assert_customer_state()
 
+    def assert_package_absent(self):
+        absent = self.run_command([
+            "dpkg-query", f"--admindir={self.admindir}", "--show",
+            "--showformat=${Status}|${Version}", PACKAGE,
+        ], expected=1)
+        self.assertEqual(absent.returncode, 1, "dpkg-query must report a missing package")
+        self.assertEqual(absent.stdout, "")
+
     def test_interrupted_initial_install_requires_explicit_reconciliation(self):
         marker = self.sandbox / "initial-postinst-entered"
         payload = self.instdir / f"usr/share/{PACKAGE}/release.txt"
         self.assertFalse(payload.exists())
         self.assert_customer_state()
-        absent = self.run_command([
-            "dpkg-query", f"--admindir={self.admindir}", "--show",
-            "--showformat=${Status}|${Version}", PACKAGE,
-        ], expected=1)
-        self.assertEqual(absent.stdout, "")
+        self.assert_package_absent()
         package = self.build_initial_interruption_fixture(marker)
         command = ["dpkg", "--force-not-root", "--force-script-chrootless",
                    f"--admindir={self.admindir}", f"--instdir={self.instdir}",

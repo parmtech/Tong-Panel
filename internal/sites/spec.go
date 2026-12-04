@@ -37,7 +37,6 @@ func NormalizeDomain(input string) (string, error) {
 	if strings.ContainsAny(domain, " /\\:\t\r\n\x00") || net.ParseIP(domain) != nil {
 		return "", ErrInvalidDomain
 	}
-	domain = strings.ToLower(domain)
 	labels := strings.Split(domain, ".")
 	if len(labels) < 2 {
 		return "", ErrInvalidDomain
@@ -46,13 +45,14 @@ func NormalizeDomain(input string) (string, error) {
 		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
 			return "", ErrInvalidDomain
 		}
-		for _, ch := range label {
-			if (ch < 'a' || ch > 'z') && (ch < '0' || ch > '9') && ch != '-' {
+		for i := 0; i < len(label); i++ {
+			ch := label[i]
+			if (ch < 'a' || ch > 'z') && (ch < 'A' || ch > 'Z') && (ch < '0' || ch > '9') && ch != '-' {
 				return "", ErrInvalidDomain
 			}
 		}
 	}
-	return domain, nil
+	return strings.ToLower(domain), nil
 }
 
 // Validate returns a normalized copy, rejecting ambiguous names and unsafe

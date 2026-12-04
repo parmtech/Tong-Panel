@@ -41,14 +41,20 @@ type wordpressBackupManifest struct {
 // fresh guest. It authenticates/extracts with the bounded no-link file API,
 // validates every manifest field and payload digest before creating a DB.
 func TestRestoreWordPressBackupForCleanGuest(t *testing.T) {
-	if os.Getenv("TONG_WORDPRESS_RESTORE_ROOT") == "" || os.Getenv("TONG_WORDPRESS_RESTORE_BUNDLE") == "" {
+	tenant := os.Getenv("TONG_WORDPRESS_RESTORE_TENANT")
+	rootPath := os.Getenv("TONG_WORDPRESS_RESTORE_ROOT")
+	bundlePath := os.Getenv("TONG_WORDPRESS_RESTORE_BUNDLE")
+	if tenant == "" && rootPath == "" && bundlePath == "" {
 		t.Skip("set only by the disposable fresh-guest WordPress restore lab")
 	}
-	rootPath := os.Getenv("TONG_WORDPRESS_RESTORE_ROOT")
-	if rootPath != "/srv/tong/tenants/tenant-a/sites/site-a/public" {
+	rootPaths := map[string]string{
+		"a": "/srv/tong/tenants/tenant-a/sites/site-a/public",
+		"b": "/srv/tong/tenants/tenant-b/sites/site-b/public",
+	}
+	wantRoot, ok := rootPaths[tenant]
+	if !ok || rootPath != wantRoot || bundlePath == "" {
 		t.Fatal("WordPress restore lab root is outside the fixed disposable tenant path")
 	}
-	bundlePath := os.Getenv("TONG_WORDPRESS_RESTORE_BUNDLE")
 	bundleInfo, err := os.Lstat(bundlePath)
 	if err != nil || !bundleInfo.Mode().IsRegular() || bundleInfo.Mode().Perm() != 0600 || bundleInfo.Size() < 1 || bundleInfo.Size() > files.MaxArchiveCompressedBytes {
 		t.Fatal("decrypted WordPress bundle must be a private bounded regular file")
@@ -90,7 +96,7 @@ func TestRestoreWordPressBackupForCleanGuest(t *testing.T) {
 	if err != nil {
 		t.Fatalf("WordPress restore manifest rejected: %v", err)
 	}
-	if err := validateWordPressBackupManifest(manifest); err != nil {
+	if err := validateWordPressBackupManifest(manifest, tenant); err != nil {
 		t.Fatalf("WordPress restore manifest rejected: %v", err)
 	}
 	databasePath := filepath.Join(stagePath, "database.sql")
@@ -105,20 +111,19 @@ func TestRestoreWordPressBackupForCleanGuest(t *testing.T) {
 		t.Fatal("WordPress configuration digest does not match its manifest")
 	}
 	uploadMarker, err := root.ReadFile("restore-stage/wp-content/uploads/tong-restore-marker.txt", 128)
-	if err != nil || string(uploadMarker) != "private-wp-restore-upload-v1\n" || digestBytes(uploadMarker) != manifest.UploadMarkerSHA256 {
+	wantUploadMarker := "private-wp-restore-upload-tenant-" + tenant + "-v1\n"
+	if err != nil || string(uploadMarker) != wantUploadMarker || digestBytes(uploadMarker) != manifest.UploadMarkerSHA256 {
 		t.Fatal("WordPress upload marker is missing or does not match its manifest")
 	}
-	writeWordPressRestoreCleanupIdentity(t, manifest)
-
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	if err := InstallPinnedWordPressCore(ctx, root, "core-stage"); err != nil {
 		t.Fatalf("install pinned WordPress core on fresh guest: %v", err)
 	}
-	provisionWordPressRestoreDatabase(ctx, t, manifest)
-	writeWordPressRestoreClientConfig(t, manifest)
-	importWordPressRestoreDatabase(ctx, t, manifest.DatabaseName, databasePath)
-	verifyWordPressRestoreRows(ctx, t, manifest)
+	provisionWordPressRestoreDatabase(ctx, t, manifest, tenant)
+	credentialsPath := writeWordPressRestoreClientConfig(t, manifest, tenant)
+	importWordPressRestoreDatabase(ctx, t, manifest.DatabaseName, databasePath, credentialsPath)
+	verifyWordPressRestoreRows(ctx, t, manifest, credentialsPath)
 
 	wordpressRoot := filepath.Join(rootPath, "core-stage", "wordpress")
 	coreContent := filepath.Join(wordpressRoot, "wp-content")
@@ -162,16 +167,23 @@ func decodeWordPressBackupManifest(data []byte) (wordpressBackupManifest, error)
 	return manifest, nil
 }
 
-func validateWordPressBackupManifest(manifest wordpressBackupManifest) error {
-	database := regexp.MustCompile(`^tp_wp_a_[0-9a-f]{16}$`)
-	user := regexp.MustCompile(`^tu_wp_a_[0-9a-f]{16}$`)
-	admin := regexp.MustCompile(`^tong_admin_a_[0-9a-f]{16}$`)
+func validateWordPressBackupManifest(manifest wordpressBackupManifest, tenant string) error {
+	if tenant != "a" && tenant != "b" {
+		return files.ErrInvalidArchive
+	}
+	database := regexp.MustCompile(`^tp_wp_` + tenant + `_[0-9a-f]{16}$`)
+	user := regexp.MustCompile(`^tu_wp_` + tenant + `_[0-9a-f]{16}$`)
+	admin := regexp.MustCompile(`^tong_admin_` + tenant + `_[0-9a-f]{16}$`)
 	password := regexp.MustCompile(`^[0-9a-f]{64}$`)
 	digest := regexp.MustCompile(`^[0-9a-f]{64}$`)
-	if manifest.FormatVersion != 1 || manifest.TenantID != "tenant-a" || manifest.CoreVersion != wordpressReleaseVersion ||
+	tenantID, blogTitle := "tenant-a", "Tong Tenant Alpha Lab"
+	if tenant == "b" {
+		tenantID, blogTitle = "tenant-b", "Tong Tenant Beta Lab"
+	}
+	if manifest.FormatVersion != 1 || manifest.TenantID != tenantID || manifest.CoreVersion != wordpressReleaseVersion ||
 		!database.MatchString(manifest.DatabaseName) || !user.MatchString(manifest.DatabaseUser) ||
 		!password.MatchString(manifest.DatabasePassword) || !validWordPressTablePrefix(manifest.TablePrefix) ||
-		manifest.BlogTitle != "Tong Tenant Alpha Lab" || !admin.MatchString(manifest.AdminUser) ||
+		manifest.BlogTitle != blogTitle || !admin.MatchString(manifest.AdminUser) ||
 		!digest.MatchString(manifest.DatabaseSHA256) || !digest.MatchString(manifest.ConfigSHA256) || !digest.MatchString(manifest.UploadMarkerSHA256) {
 		return files.ErrInvalidArchive
 	}
@@ -251,45 +263,78 @@ func digestBytes(data []byte) string {
 	return hex.EncodeToString(digest[:])
 }
 
-func writeWordPressRestoreCleanupIdentity(t *testing.T, manifest wordpressBackupManifest) {
+type wordpressRestoreCleanupIdentity struct {
+	Database        string `json:"database"`
+	User            string `json:"user"`
+	DatabaseCreated bool   `json:"database_created"`
+	UserCreated     bool   `json:"user_created"`
+	CleanupToken    string `json:"cleanup_token"`
+}
+
+func writeWordPressRestoreCleanupIdentity(t *testing.T, tenant string) *os.File {
 	t.Helper()
-	path := "/home/ci/wordpress-restore-identifiers.json"
-	data, err := json.Marshal(struct {
-		Database string `json:"database"`
-		User     string `json:"user"`
-	}{manifest.DatabaseName, manifest.DatabaseUser})
-	if err != nil {
-		t.Fatal("could not stage private cleanup identifiers")
-	}
+	path := "/home/ci/wordpress-restore-identifiers-" + tenant + ".json"
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		t.Fatal("could not stage fresh-guest database cleanup identifiers")
 	}
+	return file
+}
+
+func persistWordPressRestoreCleanupIdentity(t *testing.T, file *os.File, identity wordpressRestoreCleanupIdentity) {
+	t.Helper()
+	data, err := json.Marshal(identity)
+	if err != nil {
+		t.Fatal("could not encode private cleanup ownership")
+	}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		t.Fatal("could not rewind private cleanup ownership")
+	}
+	if err := file.Truncate(0); err != nil {
+		t.Fatal("could not reset private cleanup ownership")
+	}
 	if _, err := file.Write(data); err != nil {
-		_ = file.Close()
-		t.Fatal("could not write fresh-guest cleanup identifiers")
+		t.Fatal("could not write private cleanup ownership")
 	}
-	if err := file.Close(); err != nil {
-		t.Fatal("could not close fresh-guest cleanup identifiers")
-	}
-}
-
-func provisionWordPressRestoreDatabase(ctx context.Context, t *testing.T, manifest wordpressBackupManifest) {
-	t.Helper()
-	statement := fmt.Sprintf("CREATE DATABASE `%s` CHARACTER SET utf8mb4;\nCREATE USER '%s'@'localhost' IDENTIFIED BY '%s';\nGRANT ALL PRIVILEGES ON `%s`.* TO '%s'@'localhost';\n",
-		manifest.DatabaseName, manifest.DatabaseUser, manifest.DatabasePassword, manifest.DatabaseName, manifest.DatabaseUser)
-	command := exec.CommandContext(ctx, "sudo", "mariadb", "--protocol=socket", "-uroot")
-	command.Stdin = strings.NewReader(statement)
-	command.Stdout = io.Discard
-	command.Stderr = io.Discard
-	if err := command.Run(); err != nil {
-		t.Fatal("fresh-guest WordPress database provisioning failed")
+	if err := file.Sync(); err != nil {
+		t.Fatal("could not sync private cleanup ownership")
 	}
 }
 
-func writeWordPressRestoreClientConfig(t *testing.T, manifest wordpressBackupManifest) {
+func provisionWordPressRestoreDatabase(ctx context.Context, t *testing.T, manifest wordpressBackupManifest, tenant string) {
 	t.Helper()
-	path := "/home/ci/wp-restore-tenant.cnf"
+	token := os.Getenv("TONG_WORDPRESS_RESTORE_CLEANUP_TOKEN")
+	if !regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(token) {
+		t.Fatal("missing private cleanup invocation token")
+	}
+	file := writeWordPressRestoreCleanupIdentity(t, tenant)
+	defer file.Close()
+	identity := wordpressRestoreCleanupIdentity{Database: manifest.DatabaseName, User: manifest.DatabaseUser, CleanupToken: token}
+	persistWordPressRestoreCleanupIdentity(t, file, identity)
+	run := func(statement string) {
+		t.Helper()
+		command := exec.CommandContext(ctx, "sudo", "mariadb", "--protocol=socket", "-uroot")
+		command.Stdin = strings.NewReader(statement)
+		command.Stdout = io.Discard
+		command.Stderr = io.Discard
+		if err := command.Run(); err != nil {
+			t.Fatal("fresh-guest WordPress database provisioning failed")
+		}
+	}
+	// Each CREATE has its own success acknowledgement. Collisions and uncertain
+	// outcomes never authorize cleanup; a lost acknowledgement may leave debris.
+	run(fmt.Sprintf("CREATE DATABASE `%s` CHARACTER SET utf8mb4;\n", manifest.DatabaseName))
+	identity.DatabaseCreated = true
+	persistWordPressRestoreCleanupIdentity(t, file, identity)
+	run(fmt.Sprintf("CREATE USER '%s'@'localhost' IDENTIFIED BY '%s';\n", manifest.DatabaseUser, manifest.DatabasePassword))
+	identity.UserCreated = true
+	persistWordPressRestoreCleanupIdentity(t, file, identity)
+	run(fmt.Sprintf("GRANT ALL PRIVILEGES ON `%s`.* TO '%s'@'localhost';\n", manifest.DatabaseName, manifest.DatabaseUser))
+}
+
+func writeWordPressRestoreClientConfig(t *testing.T, manifest wordpressBackupManifest, tenant string) string {
+	t.Helper()
+	path := "/home/ci/wp-restore-tenant-" + tenant + ".cnf"
 	content := fmt.Sprintf("[client]\nuser=%s\npassword=%s\nhost=localhost\nprotocol=socket\n", manifest.DatabaseUser, manifest.DatabasePassword)
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
@@ -302,16 +347,17 @@ func writeWordPressRestoreClientConfig(t *testing.T, manifest wordpressBackupMan
 	if err := file.Close(); err != nil {
 		t.Fatal("could not close owner-only restored database client credentials")
 	}
+	return path
 }
 
-func importWordPressRestoreDatabase(ctx context.Context, t *testing.T, database, path string) {
+func importWordPressRestoreDatabase(ctx context.Context, t *testing.T, database, path, credentialsPath string) {
 	t.Helper()
 	input, err := os.Open(path)
 	if err != nil {
 		t.Fatal("open private WordPress SQL dump")
 	}
 	defer input.Close()
-	command := exec.CommandContext(ctx, "mariadb", "--defaults-extra-file=/home/ci/wp-restore-tenant.cnf", database)
+	command := exec.CommandContext(ctx, "mariadb", "--defaults-extra-file="+credentialsPath, database)
 	command.Stdin = input
 	command.Stdout = io.Discard
 	command.Stderr = io.Discard
@@ -320,17 +366,18 @@ func importWordPressRestoreDatabase(ctx context.Context, t *testing.T, database,
 	}
 }
 
-func verifyWordPressRestoreRows(ctx context.Context, t *testing.T, manifest wordpressBackupManifest) {
+func verifyWordPressRestoreRows(ctx context.Context, t *testing.T, manifest wordpressBackupManifest, credentialsPath string) {
 	t.Helper()
 	query := fmt.Sprintf("SELECT option_value FROM `%soptions` WHERE option_name='blogname'; SELECT user_login FROM `%susers` WHERE ID=1; SELECT option_value FROM `%soptions` WHERE option_name='tong_restore_marker'; SELECT COUNT(*) FROM `%sposts` WHERE post_status='publish';",
 		manifest.TablePrefix, manifest.TablePrefix, manifest.TablePrefix, manifest.TablePrefix)
-	command := exec.CommandContext(ctx, "mariadb", "--defaults-extra-file=/home/ci/wp-restore-tenant.cnf", "--batch", "--skip-column-names", manifest.DatabaseName, "-e", query)
+	command := exec.CommandContext(ctx, "mariadb", "--defaults-extra-file="+credentialsPath, "--batch", "--skip-column-names", manifest.DatabaseName, "-e", query)
 	output, err := command.Output()
 	if err != nil {
 		t.Fatal("restored WordPress database rows could not be queried")
 	}
 	rows := strings.Split(strings.TrimSpace(string(output)), "\n")
-	if len(rows) != 4 || rows[0] != manifest.BlogTitle || rows[1] != manifest.AdminUser || rows[2] != "private-wp-restore-db-v1" {
+	wantMarker := "private-wp-restore-db-" + manifest.TenantID + "-v1"
+	if len(rows) != 4 || rows[0] != manifest.BlogTitle || rows[1] != manifest.AdminUser || rows[2] != wantMarker {
 		t.Fatal("restored WordPress title, administrator, post, or private marker row is missing")
 	}
 	posts, err := strconv.Atoi(rows[3])
@@ -346,8 +393,21 @@ func TestValidateWordPressBackupManifestRejectsUnsafeFields(t *testing.T) {
 		TablePrefix: "tenant_a_", BlogTitle: "Tong Tenant Alpha Lab", AdminUser: "tong_admin_a_0123456789abcdef",
 		DatabaseSHA256: strings.Repeat("b", 64), ConfigSHA256: strings.Repeat("c", 64), UploadMarkerSHA256: strings.Repeat("d", 64),
 	}
-	if err := validateWordPressBackupManifest(valid); err != nil {
+	if err := validateWordPressBackupManifest(valid, "a"); err != nil {
 		t.Fatalf("valid manifest rejected: %v", err)
+	}
+	validB := valid
+	validB.TenantID = "tenant-b"
+	validB.DatabaseName = "tp_wp_b_0123456789abcdef"
+	validB.DatabaseUser = "tu_wp_b_0123456789abcdef"
+	validB.TablePrefix = "tenant_b_"
+	validB.BlogTitle = "Tong Tenant Beta Lab"
+	validB.AdminUser = "tong_admin_b_0123456789abcdef"
+	if err := validateWordPressBackupManifest(validB, "b"); err != nil {
+		t.Fatalf("valid tenant B manifest rejected: %v", err)
+	}
+	if err := validateWordPressBackupManifest(validB, "a"); err == nil {
+		t.Fatal("tenant B manifest was accepted as tenant A")
 	}
 	cases := []struct {
 		name string
@@ -366,7 +426,7 @@ func TestValidateWordPressBackupManifestRejectsUnsafeFields(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			manifest := valid
 			tc.edit(&manifest)
-			if err := validateWordPressBackupManifest(manifest); err == nil {
+			if err := validateWordPressBackupManifest(manifest, "a"); err == nil {
 				t.Fatal("unsafe backup manifest was accepted")
 			}
 		})

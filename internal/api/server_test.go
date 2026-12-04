@@ -124,6 +124,49 @@ func TestPublicAndProtectedEndpoints(t *testing.T) {
 		t.Fatal("list missing job")
 	}
 }
+
+func TestJobCreateRejectsTrailingJSONWithoutEnqueue(t *testing.T) {
+	server := setup(t)
+	response := call(server.Handler(), http.MethodPost, "/api/v1/jobs", secret, "trailing-json-0001",
+		`{"kind":"validation.noop"} {}`)
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("trailing JSON status=%d body=%s; want 400", response.Code, response.Body.String())
+	}
+	var failure struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &failure); err != nil || failure.Error.Code != "invalid_request" {
+		t.Fatalf("trailing JSON response=%s error=%q err=%v; want invalid_request",
+			response.Body.String(), failure.Error.Code, err)
+	}
+	if got := len(server.Jobs.List("tenant-A")); got != 0 {
+		t.Fatalf("trailing JSON enqueued %d jobs; want none", got)
+	}
+}
+
+func TestJobCreateRejectsOversizedValidJSONWithoutEnqueue(t *testing.T) {
+	server := setup(t)
+	body := `{"kind":"validation.noop"}` + strings.Repeat(" ", 2048)
+	response := call(server.Handler(), http.MethodPost, "/api/v1/jobs", secret, "oversized-valid-json-0001", body)
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("oversized JSON status=%d body=%s; want 400", response.Code, response.Body.String())
+	}
+	var failure struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &failure); err != nil || failure.Error.Code != "invalid_request" {
+		t.Fatalf("oversized JSON response=%s error=%q err=%v; want invalid_request",
+			response.Body.String(), failure.Error.Code, err)
+	}
+	if got := len(server.Jobs.List("tenant-A")); got != 0 {
+		t.Fatalf("oversized valid JSON enqueued %d jobs; want none", got)
+	}
+}
+
 func TestDenyWhenNoKeys(t *testing.T) {
 	s := &Server{}
 	for _, p := range []string{"/api/v1/me", "/api/v1/jobs"} {

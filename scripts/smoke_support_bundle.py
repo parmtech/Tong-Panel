@@ -2,11 +2,15 @@
 """Exercise the actual CLI's read-only structured support export on a lab runner."""
 
 import json
-import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+
+if __name__ == "__main__" and (sys.flags.isolated or getattr(sys.flags, "safe_path", False)):
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from smoke_environment import child_environment
 
 
 def require(condition, message):
@@ -27,10 +31,10 @@ def main(binary):
     canary = "tong-support-secret-canary-DO-NOT-EXPORT"
     with tempfile.TemporaryDirectory(prefix="tong-support-smoke-") as folder:
         database = Path(folder) / "must-not-be-created.db"
-        environment = dict(os.environ, TONG_SUPPORT_SECRET=canary,
-                           TONG_SQLITE_PATH=str(database),
-                           TONG_DEV_SQLITE_DB=str(database),
-                           TONG_DEV_TOKEN=canary, DATABASE_URL=canary)
+        environment = child_environment(TONG_SUPPORT_SECRET=canary,
+                                        TONG_SQLITE_PATH=str(database),
+                                        TONG_DEV_SQLITE_DB=str(database),
+                                        TONG_DEV_TOKEN=canary, DATABASE_URL=canary)
         result = subprocess.run([binary, "support-bundle"], env=environment,
                                 capture_output=True, timeout=15)
         require(result.returncode == 0, "support export failed")

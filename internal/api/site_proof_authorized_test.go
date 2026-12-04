@@ -126,6 +126,81 @@ func TestDomainProofAuditFailureRollsBackBeginAndComplete(t *testing.T) {
 	}
 }
 
+func TestDomainProofCompletionRejectsTrailingAndOversizedJSONBeforeSideEffects(t *testing.T) {
+	s, lookup, db := setupSiteAPI(t)
+	h := s.Handler()
+	if r := createTestSite(t, h, secret, "site-a", "a.example.test"); r.Code != http.StatusCreated {
+		t.Fatal(r.Body.String())
+	}
+
+	verificationPath := "/api/v1/sites/site-a/domains/a.example.test/verification"
+	started := call(h, http.MethodPost, verificationPath, secret, "", "")
+	if started.Code != http.StatusCreated {
+		t.Fatalf("begin verification: %d %s", started.Code, started.Body.String())
+	}
+	var instruction sites.DomainVerificationInstruction
+	if err := json.Unmarshal(started.Body.Bytes(), &instruction); err != nil {
+		t.Fatal(err)
+	}
+	validBody := `{"value":"` + instruction.Value + `"}`
+
+	var stateBefore, digestBefore string
+	var expiryBefore int64
+	if err := db.QueryRow(`SELECT ownership_state,verification_token_sha256,verification_expires_at
+		FROM site_domains WHERE tenant_id='tenant-a' AND site_id='site-a' AND domain='a.example.test'`).
+		Scan(&stateBefore, &digestBefore, &expiryBefore); err != nil {
+		t.Fatal(err)
+	}
+	var auditsBefore int
+	if err := db.QueryRow("SELECT count(*) FROM audit_events").Scan(&auditsBefore); err != nil {
+		t.Fatal(err)
+	}
+	if lookup.callCount() != 0 {
+		t.Fatal("begin verification unexpectedly looked up DNS")
+	}
+
+	for _, tc := range []struct {
+		name, body string
+	}{
+		{name: "trailing JSON", body: validBody + ` {}`},
+		{name: "over 4096 bytes", body: validBody + strings.Repeat(" ", 4096)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			response := call(h, http.MethodPost, verificationPath+"/complete", secret, "", tc.body)
+			if response.Code != http.StatusBadRequest {
+				t.Fatalf("completion status=%d body=%s; want 400", response.Code, response.Body.String())
+			}
+			var problem failure
+			if err := json.Unmarshal(response.Body.Bytes(), &problem); err != nil || problem.Error.Code != "invalid_domain_proof" {
+				t.Fatalf("completion error=%s code=%q err=%v; want invalid_domain_proof",
+					response.Body.String(), problem.Error.Code, err)
+			}
+			if lookup.callCount() != 0 {
+				t.Fatal("invalid completion request triggered DNS lookup")
+			}
+
+			var stateAfter, digestAfter string
+			var expiryAfter int64
+			if err := db.QueryRow(`SELECT ownership_state,verification_token_sha256,verification_expires_at
+				FROM site_domains WHERE tenant_id='tenant-a' AND site_id='site-a' AND domain='a.example.test'`).
+				Scan(&stateAfter, &digestAfter, &expiryAfter); err != nil {
+				t.Fatal(err)
+			}
+			if stateAfter != stateBefore || digestAfter != digestBefore || expiryAfter != expiryBefore {
+				t.Fatalf("invalid completion changed challenge state: before=%q/%q/%d after=%q/%q/%d",
+					stateBefore, digestBefore, expiryBefore, stateAfter, digestAfter, expiryAfter)
+			}
+			var auditsAfter int
+			if err := db.QueryRow("SELECT count(*) FROM audit_events").Scan(&auditsAfter); err != nil {
+				t.Fatal(err)
+			}
+			if auditsAfter != auditsBefore {
+				t.Fatalf("invalid completion wrote audit rows: before=%d after=%d", auditsBefore, auditsAfter)
+			}
+		})
+	}
+}
+
 func TestDomainProofCookieCSRFAuthorization(t *testing.T) {
 	s, lookup, db := setupSiteAPI(t)
 	if r := createTestSite(t, s.Handler(), secret, "example", "primary.example.test"); r.Code != 201 {

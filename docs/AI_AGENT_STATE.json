@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generated_date": "2026-11-18",
+  "generated_date": "2026-12-02",
   "timezone": "Australia/Sydney",
   "snapshot_kind": "static_snapshot_not_live_monitor",
   "repo": "parmtech/Tong-Panel",
@@ -802,7 +802,7 @@
   "local_source_candidate_pushed": true,
   "local_source_candidate_commit_time_utc": "2026-11-17T12:12:17Z",
   "previous_local_source_candidate_commit_time_utc": "2026-11-17T03:10:11Z",
-  "current_worktree_changes": "Published c1 CI passed 13/13 PR Actions and 26/26 checks; it covers only c1. Five separate P2 suites passed 101/101 at 2026-11-17T17:54:08Z. Preserve exact 8-path retention/Go inventory (19/19 retention, Go tests unrun) and separate model scopes. P0 auditor, clean-VM regression, original and additional workflow-pinning scopes, OpenAPI validator, and test-only P1-09 work remain separate. No aggregate path count.",
+  "current_worktree_changes": "At 2026-12-02T02:59:22Z, local source 45a815242d07790e628170356f3d4d3c2710775e (tree 0e5554dbdabad23cad44b3add1f34be98c0e5fa6, parent 08b3d31f627bac4bf11ddb2f5522cd3f6e553075) is unpushed and 174 ahead/0 behind published PR head 6c9e20e. There are 22 modified paths: 18 Markdown files, machine-state JSON, and three test-only files. Runtime source/workflows are unchanged; no untracked files. Windows/amd64 Go test and vet passed; local Playwright selected 175, passed 174, skipped 1 expected Linux-only test, failed 0. Linux quota binary cross-compiled but not run; no hosted result for local changes.",
   "snapshot_scope_note": "Static handoff with distinct timestamps: exact c1 CI 2026-11-17T16:52:07Z; fresh PR/ref/body read window 2026-11-17T18:46:49Z–18:46:58Z; final five-suite P2 rerun 2026-11-17T17:54:08Z; P0 crosswalk test 2026-11-17T17:44Z; clean-VM cleanup regression 2026-11-17T17:48:27Z. Body read window is separate from API updated_at values 16:48:42Z and 16:49:16Z. #172 remains 0/12 with approvals false; #152 remains design-only. No acceptance or gate closure is inferred.",
   "published_pr_tree_at_snapshot": "50b4501ad867664c298ad6a5b1f3d64362efa239",
   "published_pr_ci_snapshot": {
@@ -3960,486 +3960,112 @@
     "terminal_status": "success"
   },
   "latest_exact_head_ci": {
-    "head_sha": "c1fbf710e2b530d3b9778fc2ac2f2a53b6ba94c2",
-    "tree_sha": "50b4501ad867664c298ad6a5b1f3d64362efa239",
-    "parent_sha": "3f8cc51cf78b3920292a0c90cde8086ab15e17e1",
+    "head_sha": "6c9e20e2d68267e2fc634ac296e273af51cbcf89",
+    "tree_sha": "ab813d1f00ca530b0a4a43b7d200ff9195cf6d5f",
+    "parent_sha": "9fc64a7aa3dbeab574d498999a4b21dc1cb2e621",
     "base_main_sha": "0aad68e81138a0f226e83e401f90bae4d0b6bddc",
     "pr_state": "open_draft_unmerged",
-    "observed_at_utc": "2026-11-17T16:52:07Z",
-    "observation_time_precision": "as reported",
-    "observation_source": "Root-reported terminal exact-head CI result; timestamp taken from the current clock at refresh.",
-    "workflow_runs_total": 13,
-    "workflow_runs_event_scope": "pull_request",
+    "observed_at_utc": "2026-12-02T02:54:15Z",
+    "observation_window_start_utc": "2026-12-02T02:52:43Z",
+    "observation_window_end_utc": "2026-12-02T02:54:15Z",
+    "observation_source": "Targeted GitHub REST only: PR #171, published integration ref, Actions runs, check-runs, combined status, issue #172 body and latest comment. Not a full reconciliation or current ProjectV2/approval-field audit.",
+    "workflow_runs_total": 16,
+    "workflow_runs_event_scope": "pull_request and push",
     "workflow_terminal_failure_count": 0,
-    "workflow_status_summary": "13/13 PR-event Actions workflows succeeded; zero failures; P2 clean VM run 44124596264 completed successfully.",
-    "workflow_run_ids": {
-      "pull_request": {
-        "isolated_go_prototype": 44124596912,
-        "offline_models": 44124597065,
-        "sqlite_schema": 44124596530,
-        "p1_developer_smoke": 44124596787,
-        "ui": 44124596917,
-        "p1_gate_inventory": 44124596482,
-        "vulnerability": 44124596868,
-        "static_security": 44124596763,
-        "unsigned_developer_package": 44124596137,
-        "jobs_browser": 44124596523,
-        "p2_clean_vm": 44124596264,
-        "current_api_contract": 44124596473,
-        "go_checks": 44124596142
-      }
-    },
-    "workflow_ids_complete": true,
-    "push_event_run_inventory": "not reported in this observation",
-    "check_runs_total": 26,
+    "workflow_status_summary": "16/16 Actions runs succeeded (13 pull_request, 3 push) on published head 6c9e20e.",
+    "check_runs_total": 31,
+    "check_terminal_success": 30,
     "check_terminal_failure_count": 0,
-    "check_status_summary": "26/26 checks succeeded; zero failures. P2 Debian and Ubuntu jobs both completed through step 18, cleanup, Complete.",
-    "check_run_ids_observed_subset": [
-      {
-        "id": 134184809724,
-        "name": "P2 retry",
-        "status": "success"
-      },
-      {
-        "id": 134184809534,
-        "name": "restore-generation",
-        "status": "success"
-      },
-      {
-        "id": 134184809837,
-        "name": "schedule-run",
-        "status": "success"
-      },
-      {
-        "id": 134184803775,
-        "name": "Ubuntu job",
-        "status": "success",
-        "completion_evidence": [
-          "step 18",
-          "cleanup",
-          "Complete"
-        ]
-      },
-      {
-        "id": 134184804136,
-        "name": "Debian job",
-        "status": "success",
-        "completion_evidence": [
-          "step 18",
-          "cleanup",
-          "Complete"
-        ]
-      }
-    ],
-    "check_ids_complete": false,
-    "pending_or_in_progress_count": {
-      "workflow_runs": 0,
-      "checks": 0
-    },
-    "pending_or_in_progress_count_note": "All 13 pull_request Actions workflows and all 26 checks are terminal success; zero failures or pending/in-progress runs/checks. The listed check IDs remain an observed subset, not a complete ID inventory.",
-    "failures": [],
-    "raw_vm_or_serial_logs_read": false,
-    "raw_vm_or_serial_logs_read_note": "No raw VM or serial logs were read; only run/check/job metadata was reported.",
-    "p2_clean_vm_run_id": 44124596264,
-    "scope": "Terminal exact-head CI for published c1fbf71 only. It does not cover any post-c1 local model, workflow, P0/P1 test, or clean-VM test follow-up. Keep all local inventories separate; no aggregate path count is asserted.",
-    "workflow_success": 13,
-    "workflow_in_progress": 0,
-    "workflow_failure": 0,
-    "workflow_run_statuses": {
-      "pull_request": {
-        "isolated_go_prototype": "success",
-        "offline_models": "success",
-        "sqlite_schema": "success",
-        "p1_developer_smoke": "success",
-        "ui": "success",
-        "p1_gate_inventory": "success",
-        "vulnerability": "success",
-        "static_security": "success",
-        "unsigned_developer_package": "success",
-        "jobs_browser": "success",
-        "p2_clean_vm": "success",
-        "current_api_contract": "success",
-        "go_checks": "success"
-      }
-    },
-    "workflow_statuses_complete": true,
-    "check_success": 26,
-    "check_in_progress": 0,
-    "check_failure": 0,
-    "check_status_counts_complete": true,
-    "check_statuses_complete": false,
-    "offline_model_run_id": 44124597065,
-    "offline_model_run_status": "success",
-    "p2_retry_check_id": 134184809724,
-    "p2_retry_check_status": "success",
-    "restore_generation_check_id": 134184809534,
-    "restore_generation_check_status": "success",
-    "schedule_run_check_id": 134184809837,
-    "schedule_run_check_status": "success",
-    "p2_clean_vm_run_status": "success",
-    "p2_clean_vm_jobs": {
-      "ubuntu": {
-        "check_id": 134184803775,
-        "status": "success",
-        "completion_evidence": [
-          "step 18",
-          "cleanup",
-          "Complete"
-        ]
-      },
-      "debian": {
-        "check_id": 134184804136,
-        "status": "success",
-        "completion_evidence": [
-          "step 18",
-          "cleanup",
-          "Complete"
-        ]
-      }
-    },
-    "terminal": true,
-    "terminal_status": "success"
+    "check_nonterminal_count": 1,
+    "check_status_summary": "30/31 checks completed-success; #134417046900 remains stale in_progress/success with completed_at=2026-11-17T22:27:02Z.",
+    "combined_status": "pending; 0 contexts",
+    "terminal": false,
+    "readback_ref": "github_targeted_readback_2026_12_02T02_52_43Z_to_02_54_15Z"
   },
   "latest_live_snapshot": {
-    "observed_at_utc": "2026-11-17T18:46:58Z",
-    "observation_time_precision": "GitHub read window 2026-11-17T18:46:49Z–18:46:58Z",
-    "observation_window_start_utc": "2026-11-17T18:46:49Z",
-    "observation_window_end_utc": "2026-11-17T18:46:58Z",
-    "snapshot_source": "PR #171/ref, issue #172, issue #152, and current body openings were reread through GitHub in the 2026-11-17T18:46:49Z–18:46:58Z window. The terminal exact-head c1 CI result remains the observation at 2026-11-17T16:52:07Z.",
-    "pr": 171,
-    "pr_state": "open_draft_unmerged",
-    "pr_head_sha": "c1fbf710e2b530d3b9778fc2ac2f2a53b6ba94c2",
-    "pr_head_tree_sha": "50b4501ad867664c298ad6a5b1f3d64362efa239",
-    "pr_head_parent_sha": "3f8cc51cf78b3920292a0c90cde8086ab15e17e1",
-    "pr_base_sha": "0aad68e81138a0f226e83e401f90bae4d0b6bddc",
-    "branch_ref": "integration/pr-reconciliation-20261113",
-    "branch_ref_matches_pr_head": true,
-    "pull_request_workflows_total": 13,
-    "pull_request_workflow_terminal_failures": 0,
-    "pull_request_workflow_status_summary": "13/13 PR-event Actions workflows succeeded; zero failures; P2 clean VM run 44124596264 completed successfully.",
-    "pull_request_check_runs_total": 26,
-    "pull_request_check_terminal_failures": 0,
-    "pull_request_check_status_summary": "26/26 checks succeeded; zero failures. P2 Debian and Ubuntu jobs both completed through step 18, cleanup, Complete.",
-    "workflow_run_ids": {
-      "pull_request": {
-        "isolated_go_prototype": 44124596912,
-        "offline_models": 44124597065,
-        "sqlite_schema": 44124596530,
-        "p1_developer_smoke": 44124596787,
-        "ui": 44124596917,
-        "p1_gate_inventory": 44124596482,
-        "vulnerability": 44124596868,
-        "static_security": 44124596763,
-        "unsigned_developer_package": 44124596137,
-        "jobs_browser": 44124596523,
-        "p2_clean_vm": 44124596264,
-        "current_api_contract": 44124596473,
-        "go_checks": 44124596142
-      }
+    "observed_at_utc": "2026-12-02T02:54:15Z",
+    "observation_window_start_utc": "2026-12-02T02:52:43Z",
+    "observation_window_end_utc": "2026-12-02T02:54:15Z",
+    "observation_time_precision": "Targeted reads were made in the listed window; recorded end is the coordinator clock after the last GitHub read.",
+    "read_scope": "Targeted GitHub REST only: PR #171, published integration ref, Actions runs, check-runs, combined status, issue #172 body and latest comment. Not a full reconciliation or current ProjectV2/approval-field audit.",
+    "pr_171": {
+      "state": "open",
+      "draft": true,
+      "merged": false,
+      "head_sha": "6c9e20e2d68267e2fc634ac296e273af51cbcf89",
+      "head_tree_sha": "ab813d1f00ca530b0a4a43b7d200ff9195cf6d5f",
+      "head_parent_sha": "9fc64a7aa3dbeab574d498999a4b21dc1cb2e621",
+      "base_sha": "0aad68e81138a0f226e83e401f90bae4d0b6bddc"
     },
-    "workflow_ids_complete": true,
-    "check_run_ids_observed_subset": [
-      {
-        "id": 134184809724,
-        "name": "P2 retry",
-        "status": "success"
-      },
-      {
-        "id": 134184809534,
-        "name": "restore-generation",
-        "status": "success"
-      },
-      {
-        "id": 134184809837,
-        "name": "schedule-run",
-        "status": "success"
-      },
-      {
-        "id": 134184803775,
-        "name": "Ubuntu job",
-        "status": "success",
-        "completion_evidence": [
-          "step 18",
-          "cleanup",
-          "Complete"
-        ]
-      },
-      {
-        "id": 134184804136,
-        "name": "Debian job",
-        "status": "success",
-        "completion_evidence": [
-          "step 18",
-          "cleanup",
-          "Complete"
-        ]
-      }
-    ],
-    "check_ids_complete": false,
-    "push_event_run_inventory": "not reported in this observation",
-    "issue_172_state": "open",
-    "issue_172_dod_total": 12,
-    "issue_172_dod_checked": 0,
-    "issue_172_dod_unchecked": 12,
-    "issue_172_approval_fields_false": 9,
-    "product_support_approval": false,
-    "issue_172_state_observed_at_utc": "2026-11-17T18:46:58Z",
-    "issue_172_read_at_utc": "2026-11-17T18:46:58Z",
-    "issue_172_updated_at_returned_in_this_read": "2026-11-17T16:49:16Z",
-    "issue_152_state": "open",
-    "issue_152_body_scope": "design_only",
-    "issue_152_state_observed_at_utc": "2026-11-17T18:46:58Z",
-    "issue_152_read_at_utc": "2026-11-17T18:46:58Z",
-    "issue_152_updated_at_returned_in_this_read": "2026-11-16T19:00:59Z",
-    "gates_changed": false,
-    "pending_decisions_changed": false,
-    "raw_vm_or_serial_logs_read": false,
-    "raw_vm_or_serial_logs_read_note": "No raw VM or serial logs were read.",
-    "p2_clean_vm_run_id": 44124596264,
-    "body_snapshot_state": "PR #171 and issue #172 bodies were reread in window 2026-11-17T18:46:49Z–18:46:58Z; both current openings contain exact c1fbf710e2b530d3b9778fc2ac2f2a53b6ba94c2. PR API updated_at=2026-11-17T16:48:42Z (49,305 characters; 49,388 UTF-8 bytes). Issue #172 API updated_at=2026-11-17T16:49:16Z (26,259 characters; 26,302 UTF-8 bytes). Issue #172 remains 0/12 with nine approval fields false; #152 remains open/design-only with API updated_at=2026-11-16T19:00:59Z.",
-    "prepublication_18_path_archive_ref": "current_post_3f_uncommitted_candidate",
-    "previous_3f_exact_ci_archive_ref": "latest_exact_head_ci_3f8cc51",
-    "static_snapshot_note": "Static snapshot: PR/ref and issue/body state were read in window 2026-11-17T18:46:49Z–18:46:58Z; terminal c1 exact-head CI was observed at 2026-11-17T16:52:07Z. Reread before further action; no merge, acceptance, or release decision is inferred.",
-    "pull_request_workflows_success": 13,
-    "pull_request_workflows_in_progress": 0,
-    "pull_request_workflows_failure": 0,
-    "pull_request_workflow_run_statuses": {
-      "isolated_go_prototype": "success",
-      "offline_models": "success",
-      "sqlite_schema": "success",
-      "p1_developer_smoke": "success",
-      "ui": "success",
-      "p1_gate_inventory": "success",
-      "vulnerability": "success",
-      "static_security": "success",
-      "unsigned_developer_package": "success",
-      "jobs_browser": "success",
-      "p2_clean_vm": "success",
-      "current_api_contract": "success",
-      "go_checks": "success"
+    "published_integration_ref": {
+      "ref": "refs/heads/integration/pr-reconciliation-20261113",
+      "sha": "6c9e20e2d68267e2fc634ac296e273af51cbcf89",
+      "matches_pr_head": true
     },
-    "workflow_runs_total_same_sha_all_events": 13,
-    "check_runs_total_same_sha_all_events": 26,
-    "pull_request_check_runs_success": 26,
-    "pull_request_check_runs_in_progress": 0,
-    "pull_request_check_runs_failure": 0,
-    "pending": {
-      "workflow_runs": 0,
-      "checks": 0
+    "actions": {
+      "total": 16,
+      "completed_success": 16,
+      "failed": 0,
+      "in_progress": 0,
+      "events": {
+        "pull_request": 13,
+        "push": 3
+      },
+      "head_sha": "6c9e20e2d68267e2fc634ac296e273af51cbcf89"
     },
-    "failures": [],
-    "current_local_follow_up_ref": "current_post_c1_uncommitted_follow_up",
-    "current_local_follow_up_path_count": 8,
-    "current_local_follow_up_hosted_ci": "No post-c1 local follow-up has hosted CI; API-contract CI is pending for the OpenAPI module, and the P2 retention wiring, separate workflow scopes, P0/P1 tests, and clean-VM regression remain outside c1 CI.",
-    "previous_c1_initial_pending_snapshot_ref": "historical_c1_initial_pending_snapshot_2026_11_17T16_20_40Z",
-    "offline_model_run_id": 44124597065,
-    "offline_model_run_status": "success",
-    "p2_clean_vm_run_status": "success",
-    "p2_clean_vm_jobs": {
-      "ubuntu": {
-        "check_id": 134184803775,
-        "status": "success",
-        "completion_evidence": [
-          "step 18",
-          "cleanup",
-          "Complete"
-        ]
-      },
-      "debian": {
-        "check_id": 134184804136,
-        "status": "success",
-        "completion_evidence": [
-          "step 18",
-          "cleanup",
-          "Complete"
-        ]
-      }
+    "check_runs": {
+      "total": 31,
+      "completed_success": 30,
+      "failed": 0,
+      "nonterminal": [
+        {
+          "id": 134417046900,
+          "name": "P2 restore generation consistency model (synthetic only)",
+          "status": "in_progress",
+          "conclusion": "success",
+          "completed_at": "2026-11-17T22:27:02Z"
+        }
+      ]
     },
-    "previous_c1_in_progress_snapshot_ref": "historical_c1_in_progress_snapshot_2026_11_17T16_40_28Z",
-    "pr_state_observed_at_utc": "2026-11-17T18:46:49Z",
-    "pr_updated_at_returned_in_this_read": "2026-11-17T16:48:42Z",
-    "pr_body_updated_at_utc": "2026-11-17T16:48:42Z",
-    "pr_body_readback_at_utc": "2026-11-17T18:46:58Z",
-    "pr_body_read_window_start_utc": "2026-11-17T18:46:49Z",
-    "pr_body_read_window_end_utc": "2026-11-17T18:46:58Z",
-    "pr_body_snapshot_head_sha": "c1fbf710e2b530d3b9778fc2ac2f2a53b6ba94c2",
-    "pr_body_contains_current_head": true,
-    "pr_body_chars": 49305,
-    "pr_body_bytes_utf8": 49388,
-    "body_snapshots_stale": false,
-    "issue_172_body_updated_at_utc": "2026-11-17T16:49:16Z",
-    "issue_172_body_readback_at_utc": "2026-11-17T18:46:58Z",
-    "issue_172_body_read_window_start_utc": "2026-11-17T18:46:49Z",
-    "issue_172_body_read_window_end_utc": "2026-11-17T18:46:58Z",
-    "issue_172_body_snapshot_head_sha": "c1fbf710e2b530d3b9778fc2ac2f2a53b6ba94c2",
-    "issue_172_body_contains_current_head": true,
-    "issue_172_body_chars": 26259,
-    "issue_172_body_bytes_utf8": 26302,
-    "issue_152_body_readback_at_utc": "2026-11-17T18:46:58Z",
-    "issue_152_body_chars": 2957,
-    "issue_152_body_bytes_utf8": 2957,
-    "current_local_follow_up_path_count_scope": "Eight-path count applies only to current_post_c1_uncommitted_follow_up; all sibling model, workflow, validator, and regression scopes are recorded separately and no total worktree path count is asserted.",
-    "separate_backup_retry_tenant_scope_follow_up_ref": "current_post_c1_backup_retry_tenant_scope_follow_up",
-    "separate_backup_retry_tenant_scope_path_count": 3,
-    "separate_backup_retry_tenant_scope_hosted_ci": "not_run",
-    "separate_backup_retry_tenant_scope_test_result": "43/43 focused synthetic model tests passed",
-    "separate_backup_retry_tenant_scope_review": "Independently reviewed; no counterexample found.",
-    "separate_backup_retry_tenant_scope_scope_note": "Synthetic fixture only; tenant ID is not authorization.",
-    "additional_local_follow_up_refs": [
-      "current_post_c1_scheduled_backup_handoff_follow_up",
-      "current_post_c1_restore_generation_uncertainty_follow_up",
-      "current_workflow_hardening_follow_up",
-      "current_additional_workflow_pinning_follow_up",
-      "current_openapi_report_decoder_follow_up",
-      "current_p0_crosswalk_auditor_follow_up",
-      "current_clean_vm_metadata_regression_follow_up",
-      "current_p1_09_test_follow_up"
-    ]
-  },
-  "current_follow_up": {
-    "status": "c1 exact-head CI passed; P2, workflow-pinning, OpenAPI, P0, clean-VM, and test-only P1-09 local follow-ups remain outside hosted CI",
-    "published_pr_head": "c1fbf710e2b530d3b9778fc2ac2f2a53b6ba94c2",
-    "published_pr_tree": "50b4501ad867664c298ad6a5b1f3d64362efa239",
-    "published_pr_parent": "3f8cc51cf78b3920292a0c90cde8086ab15e17e1",
-    "base_main_sha": "0aad68e81138a0f226e83e401f90bae4d0b6bddc",
-    "branch_ref": "integration/pr-reconciliation-20261113",
-    "branch_ref_matches_pr_head": true,
-    "published_exact_head_ci_ref": "latest_exact_head_ci_c1fbf71",
-    "published_exact_head_ci": {
-      "pr_event_workflows": {
-        "total": 13,
-        "success": 13,
-        "in_progress": 0,
-        "failure": 0
-      },
-      "checks": {
-        "total": 26,
-        "success": 26,
-        "in_progress": 0,
-        "failure": 0
-      },
-      "offline_model_run_id": 44124597065,
-      "offline_model_run_status": "success",
-      "p2_clean_vm_run_id": 44124596264,
-      "p2_clean_vm_run_status": "success",
-      "ubuntu_check_id": 134184803775,
-      "ubuntu_check_status": "success",
-      "ubuntu_completion_evidence": [
-        "step 18",
-        "cleanup",
-        "Complete"
-      ],
-      "debian_check_id": 134184804136,
-      "debian_check_status": "success",
-      "debian_completion_evidence": [
-        "step 18",
-        "cleanup",
-        "Complete"
-      ],
-      "p2_retry_check_id": 134184809724,
-      "p2_retry_check_status": "success",
-      "restore_generation_check_id": 134184809534,
-      "restore_generation_check_status": "success",
-      "schedule_run_check_id": 134184809837,
-      "schedule_run_check_status": "success",
-      "workflow_run_ids_ref": "latest_exact_head_ci_c1fbf71.workflow_run_ids",
-      "check_run_ids_complete": false,
-      "status": "passed_terminal"
+    "combined_status": {
+      "state": "pending",
+      "total_contexts": 0,
+      "head_sha": "6c9e20e2d68267e2fc634ac296e273af51cbcf89"
     },
     "issue_172": {
       "state": "open",
-      "dod_total": 12,
-      "dod_checked": 0,
-      "dod_unchecked": 12,
-      "approval_fields_false": 9,
-      "product_support_approval": false,
-      "read_at_utc": "2026-11-17T18:46:58Z",
-      "updated_at_returned_in_this_read": "2026-11-17T16:49:16Z",
-      "body_readback_at_utc": "2026-11-17T18:46:58Z",
-      "body_read_window_start_utc": "2026-11-17T18:46:49Z",
-      "body_read_window_end_utc": "2026-11-17T18:46:58Z",
-      "body_chars": 26259,
-      "body_bytes_utf8": 26302,
-      "body_contains_current_head": true
+      "comments": 81,
+      "updated_at": "2026-12-01T23:11:38Z",
+      "body_opening_is_stale": true,
+      "body_opening_snapshot": "2026-11-17T16:46:31Z c1",
+      "body_dod": "0/12",
+      "latest_comment_ref": "github_issue_172_latest_comment_readback_2026_12_02T02_52_43Z_to_02_54_15Z",
+      "latest_comment_id": 7328984597,
+      "latest_comment_says_approvals_not_enumerated": true,
+      "rest_approval_fields": "unknown; last field audit 2026-12-02T01:45:05Z",
+      "projectv2_membership": "zero items in last read 2026-12-02T01:45:05Z"
     },
-    "issue_152": {
-      "state": "open",
-      "body_scope": "design_only",
-      "read_at_utc": "2026-11-17T18:46:58Z",
-      "updated_at_returned_in_this_read": "2026-11-16T19:00:59Z",
-      "body_readback_at_utc": "2026-11-17T18:46:58Z",
-      "body_read_window_start_utc": "2026-11-17T18:46:49Z",
-      "body_read_window_end_utc": "2026-11-17T18:46:58Z",
-      "body_chars": 2957,
-      "body_bytes_utf8": 2957
-    },
-    "current_local_candidate": "PR #171 and issue bodies were read in the 2026-11-17T18:46:49Z–18:46:58Z window; the openings describe exact c1 c1fbf710e2b530d3b9778fc2ac2f2a53b6ba94c2. c1 CI remains 13/13 Actions and 26/26 checks, observed 2026-11-17T16:52:07Z. Final P2 rerun remains 101/101 at 2026-11-17T17:54:08Z. QA confirmed the scheduled handoff value guard when canonical retry Identity is injected; caller configuration remains required. The original and additional three-workflow pinning scopes and the OpenAPI validator remain separate with hosted CI pending; OpenAPI Go tests are unrun. P0 and clean-VM results retain their earlier timestamps; P1-09 remains test-only/unrun. No aggregate path count or gate approval is asserted.",
-    "next": "Run the OpenAPI Go tests when Go/gofmt are available, then verify path-triggered API-contract and workflow CI on a new candidate. Keep the P1-09 supportbundle changes test-only/unrun and all local scopes separate. Before candidate publication, reread PR/ref, issues #172/#152, and exact-head CI. Keep #172 at 0/12, #152 design-only, P2 row 9 UNMET, and all gates open.",
-    "gates_unchanged": true,
-    "pending_decisions_changed": false,
-    "observed_at_utc": "2026-11-17T18:46:58Z",
-    "observation_time_precision": "GitHub read window 2026-11-17T18:46:49Z–18:46:58Z; c1 CI remains observed at 2026-11-17T16:52:07Z.",
-    "theme_preference": "Deferred: feature docs specify themes but not persistence, scope, or lifetime. P1 Jobs storage statement is scoped to that screen; no product-wide storage ban is inferred.",
-    "workflow_path_audit": {
-      "published_commit_paths": [
-        "docs/AI_AGENT_STATE.json"
-      ],
-      "workflow_run_ids_ref": "latest_exact_head_ci_c1fbf71.workflow_run_ids",
-      "scope_note": "Observed run IDs are pull_request-event runs; push-event run inventory and exact status counts were not supplied."
-    },
-    "review": "Sol fixed stale successful same-generation conflicting-digest and substituted-later-publisher findings while preserving exact-time ambiguity. Luna QA found no counterexample. Root review passed and added a narrow huge-integer overflow validation guard/regression, independently QA-reviewed. Root coordinator reran the suite and confirmed 39/39, including clock-failure atomicity.",
-    "candidate_hosted_ci": "passed_on_exact_published_head_c1fbf71",
-    "prepublication_18_path_archive_ref": "current_post_3f_uncommitted_candidate",
-    "prepublication_18_path_archive_path_count": 18,
-    "prepublication_18_path_archive_hosted_ci": "not established by c1 exact-head CI; retain prior archive status.",
-    "current_local_test_results": {
-      "retention_delete_reconciliation_model": "19/19 root-verified at 2026-11-17T17:54:08Z",
-      "reciprocal_go_tests": "not run locally; Go, WSL distro, and gofmt unavailable",
-      "backup_retry_tenant_scope_model": "43/43 focused synthetic model tests passed",
-      "backup_retry_tenant_scope_independent_review": "Completed; no counterexample found.",
-      "scheduled_run_to_backup_identity_handoff_model": "12/12 root-verified at 2026-11-17T17:54:08Z; QA confirmed the value guard when canonical retry_contract.Identity is injected; caller configuration remains required",
-      "restore_generation_uncertainty_model": "16/16 root-verified at 2026-11-17T17:54:08Z; separate three-path scope",
-      "published_schedule_to_run_identity_model": "11/11 root-verified; hosted c1 check #134184809837 passed",
-      "combined_focused_suite_snapshot": "Five distinct suites; 101/101 at 2026-11-17T17:54:08Z; no aggregate path count."
-    },
-    "schedule_run_model_contract": "Any supplied tenant_override is denied; no authorization is implemented.",
-    "current_candidate_scope": "Synthetic/local component evidence only. No provider operation, actual deletion, production scheduling, authorization, durable restore, P2 acceptance, or gate closure. Keep every path inventory separate.",
-    "raw_vm_or_serial_logs_read": false,
-    "raw_vm_or_serial_logs_read_note": "No raw VM or serial logs were read.",
-    "prior_pr_body_readback": "PR #171 body was reread in window 2026-11-17T18:46:49Z–18:46:58Z; opening contains exact c1fbf710e2b530d3b9778fc2ac2f2a53b6ba94c2. API updated_at=2026-11-17T16:48:42Z; 49,305 characters / 49,388 UTF-8 bytes.",
-    "published_ci_status": "passed_terminal_13_of_13_actions_26_of_26_checks",
-    "current_uncommitted_candidate_ref": "current_post_c1_uncommitted_follow_up",
-    "current_uncommitted_candidate_path_count": 8,
-    "current_uncommitted_candidate_hosted_ci": "not_run; retention workflow wiring has no hosted result yet",
-    "current_uncommitted_candidate_local_test_result": "Retention-delete model focused suite root-verified 19/19 at 2026-11-17T17:54:08Z.",
-    "current_uncommitted_candidate_go_test_result": "Reciprocal Go tests not run locally: Go unavailable; no WSL distro or gofmt available.",
-    "current_local_follow_up_ref": "current_post_c1_uncommitted_follow_up",
-    "current_local_follow_up_paths": [
-      ".github/workflows/offline-model-checks.yml",
-      "docs/P2_ACCEPTANCE_TRACEABILITY.md",
-      "docs/P2_BACKUP_LAB.md",
-      "prototypes/p2-retention-delete-reconciliation-model/model.py",
-      "prototypes/p2-retention-delete-reconciliation-model/README.md",
-      "prototypes/p2-retention-delete-reconciliation-model/test_model.py",
-      "internal/backups/envelope_test.go",
-      "cmd/tongbackup/restore_site_lab_linux_test.go"
+    "latest_full_reconciliation_ref": "github_readback_2026-12-01T09:29:21Z",
+    "full_reconciliation_payload_available": false
+  },
+  "current_follow_up": {
+    "observed_at_utc": "2026-12-02T02:59:22Z",
+    "summary": "PR #171 remains open/draft/unmerged at 6c9e20e; 16/16 Actions succeeded, 30/31 check-runs completed-success and #134417046900 remains stale in_progress/success; combined status pending/0 contexts. Issue #172 remains open at 0/12; approval values are unknown. P0/P1 owner/security decisions, P2 row 9 and #155 human acceptance, P3 entry and publication gates remain open. No gate changed.",
+    "pr_ci_ref": "github_targeted_readback_2026_12_02T02_52_43Z_to_02_54_15Z",
+    "issue_172_ref": "github_targeted_readback_2026_12_02T02_52_43Z_to_02_54_15Z.issue_172",
+    "issue_172_comment_ref": "github_issue_172_latest_comment_readback_2026_12_02T02_52_43Z_to_02_54_15Z",
+    "projectsv2_ref": "github_targeted_projectv2_issue_172_membership_readback_2026_12_02T01_44_55Z_to_01_45_05Z",
+    "related_issue_refs": [
+      "github_targeted_related_issue_readback_2026_12_02T02_13_18Z_to_02_13_31Z",
+      "github_decision_gate_status_recheck_2026_12_02T01_50_52Z_to_01_50_56Z"
     ],
-    "separate_backup_retry_tenant_scope_follow_up_ref": "current_post_c1_backup_retry_tenant_scope_follow_up",
-    "separate_backup_retry_tenant_scope_path_count": 3,
-    "separate_backup_retry_tenant_scope_hosted_ci": "not_run",
-    "separate_backup_retry_tenant_scope_local_test_result": "43/43 focused synthetic model tests passed",
-    "separate_backup_retry_tenant_scope_independent_review": "Completed; no counterexample found.",
-    "separate_backup_retry_tenant_scope_scope_note": "Synthetic fixture only; tenant ID is not authorization. No aggregate path count asserted.",
-    "local_validation_snapshot_ref": "current_p2_focused_suite_snapshot",
-    "local_validation_snapshot_observed_at_utc": "2026-11-17T17:54:08Z",
-    "additional_local_scope_refs": [
-      "current_p0_crosswalk_auditor_follow_up",
-      "current_clean_vm_metadata_regression_follow_up",
-      "current_workflow_hardening_follow_up",
-      "current_additional_workflow_pinning_follow_up",
-      "current_openapi_report_decoder_follow_up",
-      "current_p1_09_test_follow_up"
-    ]
+    "local_source_snapshot_ref": "local_source_worktree_snapshot_2026_12_02T13_59_22_PLUS11",
+    "local_validation_refs": [
+      "local_go_validation_2026_12_02T02_25Z",
+      "local_playwright_validation_2026_12_02T02_48Z"
+    ],
+    "latest_full_reconciliation_ref": "github_readback_2026-12-01T09:29:21Z",
+    "full_reconciliation_payload_available": false
   },
   "next": {
     "priority": 1,
@@ -4495,60 +4121,55 @@
     "latest_local_test_snapshot_observed_at_utc": "2026-11-17T17:54:08Z"
   },
   "current_worktree_candidate": {
-    "published_head": "c1fbf710e2b530d3b9778fc2ac2f2a53b6ba94c2",
-    "published_tree": "50b4501ad867664c298ad6a5b1f3d64362efa239",
-    "published_parent": "3f8cc51cf78b3920292a0c90cde8086ab15e17e1",
-    "base_main_sha": "0aad68e81138a0f226e83e401f90bae4d0b6bddc",
-    "branch_ref": "integration/pr-reconciliation-20261113",
-    "pushed": true,
-    "published_commit_files": [
-      "docs/AI_AGENT_STATE.json"
-    ],
-    "hosted_ci": "passed_on_exact_published_head_c1fbf71",
-    "exact_head_ci_ref": "latest_exact_head_ci_c1fbf71",
-    "implementation_follow_up_ref": "current_post_c1_uncommitted_follow_up",
-    "implementation_follow_up_path_count": 8,
-    "implementation_follow_up_paths": [
-      ".github/workflows/offline-model-checks.yml",
+    "observed_at_utc": "2026-12-02T02:59:22Z",
+    "observed_at_local": "2026-12-02T13:59:22+11:00",
+    "timezone": "Australia/Sydney",
+    "branch": "codex/tong-panel-candidate-20261116",
+    "head": "45a815242d07790e628170356f3d4d3c2710775e",
+    "tree": "0e5554dbdabad23cad44b3add1f34be98c0e5fa6",
+    "parent": "08b3d31f627bac4bf11ddb2f5522cd3f6e553075",
+    "comparison_scope": "Count is relative to the currently published PR/GitHub integration head 6c9e20e; the local integration branch ref is stale and must not be used for this comparison.",
+    "ahead_of_published_pr_and_integration_ref": 174,
+    "behind": 0,
+    "unpushed": true,
+    "published_pr_head": "6c9e20e2d68267e2fc634ac296e273af51cbcf89",
+    "modified_path_count": 22,
+    "markdown_count": 18,
+    "json_state_count": 1,
+    "test_only_count": 3,
+    "modified_paths": [
+      "AGENTS.md",
+      "README.md",
+      "UPDATES.md",
+      "docs/ADR-009-AUTHENTICATION.md",
+      "docs/AI_AGENT_START_HERE.md",
+      "docs/AI_AGENT_STATE.json",
+      "docs/BLUEPRINT.md",
+      "docs/FEATURE_MATRIX.md",
+      "docs/INSTALLER_SPEC.md",
+      "docs/P0_THREAT_TEST_CROSSWALK.md",
+      "docs/P1_AUTH_DATABASE_PROGRESS.md",
+      "docs/P1_COOKIE_AUTH_BOUNDARY.md",
+      "docs/P1_DEV_PACKAGE_STRUCTURE.md",
       "docs/P2_ACCEPTANCE_TRACEABILITY.md",
       "docs/P2_BACKUP_LAB.md",
-      "prototypes/p2-retention-delete-reconciliation-model/model.py",
-      "prototypes/p2-retention-delete-reconciliation-model/README.md",
-      "prototypes/p2-retention-delete-reconciliation-model/test_model.py",
-      "internal/backups/envelope_test.go",
-      "cmd/tongbackup/restore_site_lab_linux_test.go"
+      "docs/P2_RESPONSIVE_SITES_FILES_JOURNEYS.md",
+      "docs/P3_ENTRY_AND_ACCEPTANCE_TEST_PLAN.md",
+      "docs/RESUME_HANDOFF_2026-11-12.md",
+      "docs/ROADMAP.md",
+      "internal/api/sqlite_file_quota_archive_stage_linux_test.go",
+      "tools/ui-browser/jobs.spec.mjs",
+      "web/test/acme-preflight.test.mjs"
     ],
-    "implementation_follow_up_hosted_ci": "not run for the exact eight-path post-c1 retention/Go follow-up.",
-    "implementation_follow_up_local_validation": {
-      "retention_delete_reconciliation_model_suite": "19/19 root-verified at 2026-11-17T17:54:08Z",
-      "reciprocal_go_tests": "not run locally",
-      "go_toolchain": "unavailable",
-      "wsl_distro": "not available",
-      "gofmt": "not available",
-      "reason": "Go unavailable and no WSL distro or gofmt available; reciprocal Go tests were not run locally."
-    },
-    "prepublication_18_path_archive_ref": "current_post_3f_uncommitted_candidate",
-    "prepublication_18_path_archive_path_count": 18,
-    "scope": "Published c1 contains only AI_AGENT_STATE.json and has green exact-head CI. Preserve the exact eight-path retention/Go subinventory; sibling model, both workflow, OpenAPI, P0, clean-VM, and P1-09 scopes remain separate. No aggregate worktree path count is asserted.",
-    "raw_vm_or_serial_logs_read": false,
-    "gates_unchanged": true,
-    "latest_ci_status": "13/13 Actions and 26/26 checks passed on c1fbf71; P2 Debian and Ubuntu jobs completed through step 18, cleanup, Complete.",
-    "separate_backup_retry_tenant_scope_follow_up_ref": "current_post_c1_backup_retry_tenant_scope_follow_up",
-    "separate_backup_retry_tenant_scope_path_count": 3,
-    "separate_backup_retry_tenant_scope_hosted_ci": "not run",
-    "separate_backup_retry_tenant_scope_local_test_result": "43/43 focused synthetic model tests passed",
-    "separate_backup_retry_tenant_scope_independent_review": "Completed; no counterexample found.",
-    "separate_backup_retry_tenant_scope_scope_note": "Synthetic fixture only; tenant ID is not authorization.",
-    "separate_scheduled_backup_handoff_follow_up_ref": "current_post_c1_scheduled_backup_handoff_follow_up",
-    "separate_restore_generation_uncertainty_follow_up_ref": "current_post_c1_restore_generation_uncertainty_follow_up",
-    "other_local_scope_refs": [
-      "current_workflow_hardening_follow_up",
-      "current_additional_workflow_pinning_follow_up",
-      "current_openapi_report_decoder_follow_up",
-      "current_p0_crosswalk_auditor_follow_up",
-      "current_clean_vm_metadata_regression_follow_up",
-      "current_p1_09_test_follow_up"
-    ]
+    "runtime_source_changes": false,
+    "workflow_changes": false,
+    "untracked_count": 0,
+    "staged_count": 0,
+    "git_diff_check_status": "Passed after the latest Markdown edits at approximately 2026-12-02T02:57:53Z; only Git LF/CRLF advisory warnings.",
+    "prior_playwright_validation_ref": "local_playwright_validation_2026_12_02T02_48Z",
+    "go_validation_ref": "local_go_validation_2026_12_02T02_25Z",
+    "hosted_exact_head_ci_for_local_edits": false,
+    "linux_quota_test": "Cross-compiled in local_go_validation_2026_12_02T02_25Z; compile-only, not executed."
   },
   "tracker_dod_at_snapshot": {
     "state": "open",
@@ -4581,95 +4202,16 @@
     "observed_at_utc": null
   },
   "latest_source_checkpoint": {
-    "sha": "c1fbf710e2b530d3b9778fc2ac2f2a53b6ba94c2",
-    "tree_sha": "50b4501ad867664c298ad6a5b1f3d64362efa239",
-    "parent": "3f8cc51cf78b3920292a0c90cde8086ab15e17e1",
-    "base_main_sha": "0aad68e81138a0f226e83e401f90bae4d0b6bddc",
-    "pushed": true,
-    "scope": "Published handoff state refresh only; 8-path retention-delete follow-up remains uncommitted and separate.",
-    "published_ci_status": "passed_terminal",
-    "published_ci_ref": "latest_exact_head_ci_c1fbf71",
-    "workflow_run_ids": {
-      "pull_request": {
-        "isolated_go_prototype": 44124596912,
-        "offline_models": 44124597065,
-        "sqlite_schema": 44124596530,
-        "p1_developer_smoke": 44124596787,
-        "ui": 44124596917,
-        "p1_gate_inventory": 44124596482,
-        "vulnerability": 44124596868,
-        "static_security": 44124596763,
-        "unsigned_developer_package": 44124596137,
-        "jobs_browser": 44124596523,
-        "p2_clean_vm": 44124596264,
-        "current_api_contract": 44124596473,
-        "go_checks": 44124596142
-      }
-    },
-    "workflow_run_statuses": {
-      "pull_request": {
-        "isolated_go_prototype": "success",
-        "offline_models": "success",
-        "sqlite_schema": "success",
-        "p1_developer_smoke": "success",
-        "ui": "success",
-        "p1_gate_inventory": "success",
-        "vulnerability": "success",
-        "static_security": "success",
-        "unsigned_developer_package": "success",
-        "jobs_browser": "success",
-        "p2_clean_vm": "success",
-        "current_api_contract": "success",
-        "go_checks": "success"
-      }
-    },
-    "workflow_ids_complete": true,
-    "check_run_ids_observed_subset": [
-      {
-        "id": 134184809724,
-        "name": "P2 retry",
-        "status": "success"
-      },
-      {
-        "id": 134184809534,
-        "name": "restore-generation",
-        "status": "success"
-      },
-      {
-        "id": 134184809837,
-        "name": "schedule-run",
-        "status": "success"
-      },
-      {
-        "id": 134184803775,
-        "name": "Ubuntu job",
-        "status": "success",
-        "completion_evidence": [
-          "step 18",
-          "cleanup",
-          "Complete"
-        ]
-      },
-      {
-        "id": 134184804136,
-        "name": "Debian job",
-        "status": "success",
-        "completion_evidence": [
-          "step 18",
-          "cleanup",
-          "Complete"
-        ]
-      }
-    ],
-    "check_ids_complete": false,
-    "local_follow_up_ref": "current_post_c1_uncommitted_follow_up",
-    "local_follow_up_path_count": 8,
-    "local_follow_up_test_result": "Retention-delete model 12/12 root-verified; reciprocal Go tests not run locally because Go/WSL/gofmt unavailable.",
-    "local_follow_up_hosted_ci": "not run; retention workflow wiring has no hosted result yet",
-    "raw_vm_or_serial_logs_read": false,
-    "raw_vm_or_serial_logs_read_note": "No raw VM or serial logs were read.",
-    "next": "Wait for the P2 clean VM workflow and Ubuntu job to finish, then reread exact-head CI. Keep the eight-path follow-up separate; run reciprocal Go tests when the required local toolchain is available.",
-    "observed_at_utc": "2026-11-17T16:52:07Z"
+    "sha": "45a815242d07790e628170356f3d4d3c2710775e",
+    "tree_sha": "0e5554dbdabad23cad44b3add1f34be98c0e5fa6",
+    "parent": "08b3d31f627bac4bf11ddb2f5522cd3f6e553075",
+    "branch": "codex/tong-panel-candidate-20261116",
+    "published": false,
+    "pushed": false,
+    "scope": "Current local source/worktree snapshot only; distinct from published PR head 6c9e20e.",
+    "snapshot_ref": "local_source_worktree_snapshot_2026_12_02T13_59_22_PLUS11",
+    "published_pr_head": "6c9e20e2d68267e2fc634ac296e273af51cbcf89",
+    "hosted_ci_for_local_changes": "not_run"
   },
   "candidate_workflow_trigger_audit": {
     "head_sha": "c1fbf710e2b530d3b9778fc2ac2f2a53b6ba94c2",
@@ -8365,7 +7907,7 @@
     "browser_run_id": 43945726491,
     "failure_cause": "db97_generic_exit_1_cause_unknown; f804_success_does_not_explain_it"
   },
-  "current_handoff_commit_sha_note": "The current published handoff commit is c1fbf710e2b530d3b9778fc2ac2f2a53b6ba94c2 (tree 50b4501ad867664c298ad6a5b1f3d64362efa239, parent 3f8cc51cf78b3920292a0c90cde8086ab15e17e1); it changes docs/AI_AGENT_STATE.json only. No future documentation-refresh commit SHA is asserted.",
+  "current_handoff_commit_sha_note": "Latest published PR head remains 6c9e20e2d68267e2fc634ac296e273af51cbcf89. Local committed HEAD is 45a815242d07790e628170356f3d4d3c2710775e with uncommitted documentation/state and three test-only changes; do not imply it is published.",
   "latest_exact_head_ci_8c8293": {
     "head_sha": "8c8293bd0221df8500c26347a21270db41d78104",
     "tree_sha": "f437c5570670a5b32ef3659d725bdf8073d1fd45",
@@ -8622,13 +8164,28 @@
     "local_handoff_refresh_status": "Eight top-level handoff files are refreshed against exact 8c8293 CI and tracker readbacks; updates remain uncommitted pending Root final review and independent Sol review."
   },
   "current_candidate_review": {
-    "observed_at_utc": "2026-11-17T15:07:12Z",
-    "sol_specialist": "fixed stale successful same-generation conflicting-digest and substituted-later-publisher findings; exact-time ambiguity preserved",
-    "luna_qa": "independent QA found no counterexample",
-    "root_review": "passed; added narrow huge-integer overflow validation guard and regression, independently QA-reviewed",
-    "clock_failure_atomicity": "included in the final 39/39 root coordinator suite result",
-    "hosted_candidate_ci": "passed_on_exact_published_head_3f8cc51",
-    "pushed": true
+    "observed_at_utc": "2026-12-02T02:59:22Z",
+    "candidate_head_sha": "45a815242d07790e628170356f3d4d3c2710775e",
+    "source_snapshot_ref": "local_source_worktree_snapshot_2026_12_02T13_59_22_PLUS11",
+    "modified_path_count": 22,
+    "test_paths": [
+      "internal/api/sqlite_file_quota_archive_stage_linux_test.go",
+      "tools/ui-browser/jobs.spec.mjs",
+      "web/test/acme-preflight.test.mjs"
+    ],
+    "node_test_result": "web/test/acme-preflight.test.mjs passed 11/11 at the current worktree (earlier verified).",
+    "go_test_result": "Go 1.27.4 Windows/amd64 go test ./... passed at 2026-12-02T02:25Z; Linux-tagged quota tests excluded.",
+    "go_vet_result": "Go 1.27.4 Windows/amd64 go vet ./... passed at 2026-12-02T02:25Z.",
+    "playwright_result_ref": "local_playwright_validation_2026_12_02T02_48Z",
+    "linux_quota_test": "Fresh current-worktree Linux/amd64 test-binary compile passed; both archive-stage test symbols present; binary not executed.",
+    "hosted_result_exists": false,
+    "runtime_source_changes": false,
+    "workflow_changes": false,
+    "untracked_count": 0,
+    "markdown_review": "Current handoff paragraphs updated; final reviewer audit in progress.",
+    "json_review": "State recovery note retained; active aliases rebuilt; independent strict JSON audit in progress.",
+    "blueprint_review": "P2 prototypes remain unaccepted; row 9 UNMET, P3 NOT PROVEN, and owner/security/production gates remain open.",
+    "state_recovery_note": "The prior uncommitted expanded state was overwritten during a local JSON update. No complete duplicate was found in the worktrees or searched session/Git recovery sources; the committed baseline was restored and current active state reconstructed. Uncommitted historical snapshot objects beyond the baseline may be unrecoverable."
   },
   "previous_published_snapshot_8c8293_before_3f8cc51": {
     "snapshot_timestamp_utc": "2026-11-17T14:14:56Z",
@@ -9470,9 +9027,9 @@
     ],
     "raw_vm_or_serial_logs_read_note": "No raw VM or serial logs were read; only run/job metadata was read."
   },
-  "current_published_candidate_sha": "c1fbf710e2b530d3b9778fc2ac2f2a53b6ba94c2",
-  "current_published_candidate_tree_sha": "50b4501ad867664c298ad6a5b1f3d64362efa239",
-  "current_published_candidate_parent_sha": "3f8cc51cf78b3920292a0c90cde8086ab15e17e1",
+  "current_published_candidate_sha": "6c9e20e2d68267e2fc634ac296e273af51cbcf89",
+  "current_published_candidate_tree_sha": "ab813d1f00ca530b0a4a43b7d200ff9195cf6d5f",
+  "current_published_candidate_parent_sha": "9fc64a7aa3dbeab574d498999a4b21dc1cb2e621",
   "source_candidate_parent_sha": "3f8cc51cf78b3920292a0c90cde8086ab15e17e1",
   "issue_172_state_observed_at_utc": "2026-11-17T18:46:58Z",
   "issue_172_body_readback_at_utc": "2026-11-17T18:46:58Z",
@@ -10835,18 +10392,18 @@
     "terminal": true,
     "terminal_status": "success"
   },
-  "latest_exact_head_ci_observed_at_utc": "2026-11-17T16:52:07Z",
-  "latest_exact_head_ci_is_terminal": true,
-  "latest_exact_head_ci_terminal_observation_ref": "latest_exact_head_ci_c1fbf71",
+  "latest_exact_head_ci_observed_at_utc": "2026-12-02T02:54:15Z",
+  "latest_exact_head_ci_is_terminal": false,
+  "latest_exact_head_ci_terminal_observation_ref": "github_targeted_readback_2026_12_02T02_52_43Z_to_02_54_15Z",
   "published_pr_parent_at_snapshot": "3f8cc51cf78b3920292a0c90cde8086ab15e17e1",
   "issue_172_read_at_utc": "2026-11-17T18:46:58Z",
   "pr_body_readback_at_utc": "2026-11-17T18:46:58Z",
   "prepublication_18_path_candidate_archive_ref": "current_post_3f_uncommitted_candidate",
   "prepublication_18_path_candidate_archive_path_count": 18,
   "previous_terminal_exact_head_ci_snapshot_ref": "latest_exact_head_ci_3f8cc51",
-  "latest_published_candidate_snapshot_ref": "latest_live_snapshot",
-  "current_candidate_ci_ref": "latest_exact_head_ci_c1fbf71",
-  "current_candidate_ci_status": "passed_terminal_13_of_13_actions_26_of_26_checks",
+  "latest_published_candidate_snapshot_ref": "github_targeted_readback_2026_12_02T02_52_43Z_to_02_54_15Z",
+  "current_candidate_ci_ref": "github_targeted_readback_2026_12_02T02_52_43Z_to_02_54_15Z",
+  "current_candidate_ci_status": "16/16 Actions runs succeeded (13 pull_request, 3 push) on published head 6c9e20e. 30/31 checks completed-success; #134417046900 remains stale in_progress/success with completed_at=2026-11-17T22:27:02Z. Combined status pending/0 contexts.",
   "previous_commit_timing_and_scope_aliases_3f8cc51_before_c1fbf71": {
     "local_candidate_commit_time_utc": "2026-11-17T12:12:17Z",
     "local_candidate_committed_at_utc": "2026-11-17T12:12:17Z",
@@ -11295,9 +10852,9 @@
     "qa_note": "New supportbundle changes remain test-only and unrun; existing tests are coverage evidence, not proof of implementation correctness.",
     "hosted_ci": "not established"
   },
-  "latest_local_state_snapshot_timestamp_utc": "2026-11-17T18:46:58Z",
-  "latest_local_state_snapshot_read_window_start_utc": "2026-11-17T18:46:49Z",
-  "latest_local_state_snapshot_read_window_end_utc": "2026-11-17T18:46:58Z",
+  "latest_local_state_snapshot_timestamp_utc": "2026-12-02T02:59:22Z",
+  "latest_local_state_snapshot_read_window_start_utc": "2026-12-02T02:59:22Z",
+  "latest_local_state_snapshot_read_window_end_utc": "2026-12-02T02:59:22Z",
   "latest_local_state_snapshot_refs": [
     "current_p2_focused_suite_snapshot",
     "current_p0_crosswalk_auditor_follow_up",
@@ -11322,24 +10879,2150 @@
     "prototypes/p2-scheduled-backup-handoff-model/README.md"
   ],
   "current_handoff_refresh_journal": {
+    "snapshot_kind": "active documentation and project-state handoff",
+    "observed_at_utc": "2026-12-02T02:59:22Z",
+    "observed_at_local": "2026-12-02T13:59:22+11:00",
+    "previous_snapshot_ref": "documentation_handoff_refresh_2026_12_02T13_38_59_PLUS11",
+    "source_snapshot_ref": "local_source_worktree_snapshot_2026_12_02T13_59_22_PLUS11",
+    "roster_ref": "session_roster_observation_2026_12_02T02_59_22Z",
+    "github_pr_ci_readback_ref": "github_targeted_readback_2026_12_02T02_52_43Z_to_02_54_15Z",
+    "github_issue_readback_ref": "github_targeted_related_issue_readback_2026_12_02T02_13_18Z_to_02_13_31Z",
+    "github_issue_172_comment_ref": "github_issue_172_latest_comment_readback_2026_12_02T02_52_43Z_to_02_54_15Z",
+    "local_validation_refs": [
+      "local_go_validation_2026_12_02T02_25Z",
+      "local_playwright_validation_2026_12_02T02_48Z"
+    ],
+    "active_tracker_paragraphs_refreshed": 5,
+    "active_handoff_sections_refreshed": [
+      "README.md",
+      "docs/BLUEPRINT.md",
+      "docs/AI_AGENT_START_HERE.md",
+      "UPDATES.md",
+      "docs/ROADMAP.md",
+      "docs/P2_ACCEPTANCE_TRACEABILITY.md",
+      "docs/P2_BACKUP_LAB.md",
+      "docs/P2_RESPONSIVE_SITES_FILES_JOURNEYS.md",
+      "docs/FEATURE_MATRIX.md"
+    ],
+    "p3_status_wording_correction": "P2 is in progress at the component-prototype stage, not an integrated/installable alpha; acceptance remains incomplete. P3 remains NOT PROVEN.",
+    "issue_5_status": "Still open. Local Go test/vet checks pass, but the health-only executable boundary and review remain unresolved.",
+    "approval_gate_status": {
+      "P0": "Issues #1–#4 remain open; ADR/security/support/UX decisions unapproved.",
+      "P1": "Issue #6 and authentication/Files DELETE owner-security choices remain open; #5 remains local-only.",
+      "P2": "Backup traceability row 9 UNMET; #152 design-only; #155 human accessibility/usability acceptance open.",
+      "P3": "Entry NOT PROVEN.",
+      "publication": "PR #171 draft/unmerged; local candidate unpushed; no merge/deploy/release."
+    },
+    "state_recovery_note": "The prior uncommitted expanded state was overwritten during a local JSON update. No complete duplicate was found in the worktrees or searched session/Git recovery sources; the committed baseline was restored and current active state reconstructed. Uncommitted historical snapshot objects beyond the baseline may be unrecoverable.",
+    "no_approval_or_gate_inferred": true
+  },
+  "github_targeted_readback_2026_12_02T01_44_48Z_to_01_44_55Z": {
+    "snapshot_kind": "targeted_pr_ref_actions_checkrun_readback",
+    "repository": "parmtech/Tong-Panel",
+    "observation_window_start_utc": "2026-12-02T01:44:48Z",
+    "observation_window_end_utc": "2026-12-02T01:44:55Z",
+    "pr_171": {
+      "state": "open",
+      "draft": true,
+      "merged": false,
+      "head_sha": "6c9e20e2d68267e2fc634ac296e273af51cbcf89",
+      "base_sha": "0aad68e81138a0f226e83e401f90bae4d0b6bddc"
+    },
+    "integration_ref": {
+      "name": "integration/pr-reconciliation-20261113",
+      "sha": "6c9e20e2d68267e2fc634ac296e273af51cbcf89",
+      "matches_pr_head": true
+    },
+    "actions_runs": {
+      "total": 16,
+      "success": 16,
+      "failure": 0,
+      "in_progress": 0
+    },
+    "check_runs": {
+      "total": 31,
+      "completed_success": 30,
+      "failure": 0,
+      "nonterminal": 1,
+      "nonterminal_id": 134417046900,
+      "name": "P2 restore generation consistency model (synthetic only)",
+      "status": "in_progress",
+      "conclusion": "success",
+      "completed_at_utc": "2026-11-17T22:27:02Z",
+      "completed_at_is_stale": true,
+      "combined_status": "pending",
+      "combined_context_count": 0
+    },
+    "local_candidate": {
+      "head_sha": "45a815242d07790e628170356f3d4d3c2710775e",
+      "modified_path_count": 21,
+      "pushed": false,
+      "separate_from_published_head": true
+    },
+    "scope": "Targeted PR/ref/Actions/check-run reads; not a full reconciliation."
+  },
+  "github_targeted_issue_172_readback_2026_12_02T01_44_55Z_to_01_45_05Z": {
+    "snapshot_kind": "targeted_issue_172_and_comment_readback",
+    "repository": "parmtech/Tong-Panel",
+    "observation_window_start_utc": "2026-12-02T01:44:55Z",
+    "observation_window_end_utc": "2026-12-02T01:45:05Z",
+    "issue_172": {
+      "state": "open",
+      "comments": 81,
+      "updated_at_utc": "2026-12-01T23:11:38Z",
+      "rest_issue_field_values": [],
+      "body_note": "Body begins with stale 2026-11-17 c1 snapshot and says 0/12.",
+      "latest_comment": {
+        "id": 7328984597,
+        "user": "parmtech",
+        "created_at_utc": "2026-12-01T23:11:38Z",
+        "updated_at_utc": "2026-12-01T23:11:38Z",
+        "body_returned": true,
+        "exact_text_comparison": false,
+        "summary": "Reports local checks on unpushed 45a; Linux API test binary was cross-compiled but not run; individual approvals were not enumerated; acceptance gates remain open; no gate change."
+      }
+    },
+    "scope": "Read-only issue/comment read; Projects v2 membership is separate."
+  },
+  "issue_172_comment_metadata_readback_2026_12_02T01_44_55Z_to_01_45_05Z": {
+    "id": 7328984597,
+    "user": "parmtech",
+    "created_at_utc": "2026-12-01T23:11:38Z",
+    "updated_at_utc": "2026-12-01T23:11:38Z",
+    "body_returned": true,
+    "exact_text_comparison": false,
+    "summary": "Reports local checks on unpushed 45a; Linux API test binary was cross-compiled but not run; individual approvals were not enumerated; acceptance gates remain open; no gate change."
+  },
+  "github_targeted_projectv2_issue_172_membership_readback_2026_12_02T01_44_55Z_to_01_45_05Z": {
+    "snapshot_kind": "targeted_issue_172_projectsv2_membership_readback",
+    "observation_window_start_utc": "2026-12-02T01:44:55Z",
+    "observation_window_end_utc": "2026-12-02T01:45:05Z",
+    "returned_total_count": 0,
+    "returned_nodes": [],
+    "scope_note": "No linked ProjectV2 item; no project fields available."
+  },
+  "github_targeted_related_issue_readback_2026_12_02T01_43_38Z_to_01_43_51Z": {
+    "snapshot_kind": "targeted_issue_152_155_comment_readback",
+    "observation_window_start_utc": "2026-12-02T01:43:38Z",
+    "observation_window_end_utc": "2026-12-02T01:43:51Z",
+    "issues": [
+      {
+        "number": 152,
+        "state": "open",
+        "updated_at_utc": "2026-11-18T18:59:35Z",
+        "comment_count": 1,
+        "latest_comment_id": 6988502541,
+        "latest_comment_created_at_utc": "2026-11-18T18:59:35Z",
+        "summary": "Design-only; requests durable read-back/reconciliation for uncertain publication and cleanup/quota settlement/retry authority; no decision or acceptance change; provider, bounds, key custody and authority remain pending."
+      },
+      {
+        "number": 155,
+        "state": "open",
+        "updated_at_utc": "2026-11-16T01:43:42Z",
+        "comment_count": 1,
+        "latest_comment_id": 6904902985,
+        "latest_comment_created_at_utc": "2026-11-16T01:35:56Z",
+        "summary": "Design-only; cited checks were synthetic and did not test authenticated journeys, live handlers, devices or human accessibility/usability; no human acceptance."
+      }
+    ],
+    "read_only": true
+  },
+  "github_targeted_related_issue_readback_2026_12_02T01_26_01Z_to_01_26_05Z": {
+    "snapshot_kind": "targeted_related_issue_readback",
+    "repository": "parmtech/Tong-Panel",
+    "observation_window_start_utc": "2026-12-02T01:26:01Z",
+    "observation_window_end_utc": "2026-12-02T01:26:05Z",
+    "issues": [
+      {
+        "number": 1,
+        "state": "open",
+        "updated_at_utc": "2026-11-12T22:32:52Z",
+        "comment_count": 1,
+        "latest_comment_created_at_utc": "2026-11-12T22:32:52Z",
+        "status": "No recorded ADR acceptance; maintainer and independent reviewer decisions pending."
+      },
+      {
+        "number": 2,
+        "state": "open",
+        "updated_at_utc": "2026-10-27T02:11:43Z",
+        "comment_count": 0,
+        "latest_comment_created_at_utc": null,
+        "status": "Preliminary mitigation is not signed off or an external threat-model review; blockers remain."
+      },
+      {
+        "number": 3,
+        "state": "open",
+        "updated_at_utc": "2026-10-26T01:36:08Z",
+        "comment_count": 0,
+        "latest_comment_created_at_utc": null,
+        "status": "No owner/security approval recorded; OS/architecture targets and phase acceptance remain to approve."
+      },
+      {
+        "number": 4,
+        "state": "open",
+        "updated_at_utc": "2026-10-26T01:36:10Z",
+        "comment_count": 0,
+        "latest_comment_created_at_utc": null,
+        "status": "No owner/security approval recorded; usability tasks/navigation require review."
+      },
+      {
+        "number": 6,
+        "state": "open",
+        "updated_at_utc": "2026-11-12T22:32:54Z",
+        "comment_count": 1,
+        "latest_comment_created_at_utc": "2026-11-12T22:32:54Z",
+        "status": "Public auth remains blocked pending owner/security review and a dated decision."
+      }
+    ],
+    "read_only": true
+  },
+  "github_decision_gate_status_recheck_2026_12_02T01_50_52Z_to_01_50_56Z": {
+    "snapshot_kind": "decision_gate_status_recheck",
+    "observation_window_start_utc": "2026-12-02T01:50:52Z",
+    "observation_window_end_utc": "2026-12-02T01:50:56Z",
+    "issues_checked": [
+      1,
+      2,
+      3,
+      4,
+      6,
+      152,
+      155,
+      172
+    ],
+    "result": "No new owner/security decision or acceptance change reported. Issue statuses and pending gate conditions match the separate targeted readbacks.",
+    "read_only": true
+  },
+  "session_roster_observation_2026_12_02T02_02_14Z": {
+    "observed_at_utc": "2026-12-02T02:02:14Z",
+    "active_agent_count_including_root": 4,
+    "maximum_slots": 4,
+    "root": {
+      "status": "running",
+      "requested_model": "GPT-6 Luna Max",
+      "requested_reasoning_effort": "max",
+      "serving_model_confirmed": false
+    },
+    "active_agents": [
+      {
+        "agent": "/root/state_alias_review_2",
+        "status": "running",
+        "task": "Read-only search/review for lost AI state history and final alias audit",
+        "requested_model": "gpt-6-luna",
+        "requested_reasoning_effort": "max",
+        "serving_model_confirmed": false
+      },
+      {
+        "agent": "/root/tracker_refresh_review",
+        "status": "running",
+        "task": "Read-only tracker paragraphs and recovery-journal consistency audit",
+        "requested_model": "gpt-6-luna",
+        "requested_reasoning_effort": "max",
+        "serving_model_confirmed": false
+      },
+      {
+        "agent": "/root/quota_p2_evidence_review_2",
+        "status": "running",
+        "task": "Read-only Git object/session-history search for a complete AI state backup",
+        "requested_model": "gpt-6-luna",
+        "requested_reasoning_effort": "max",
+        "serving_model_confirmed": false
+      }
+    ],
+    "sol": {
+      "agent": "/root/quota_stage_security_review_sol",
+      "status": "completed",
+      "task": "Exact-HEAD archive-stage quota consistency review",
+      "requested_model": "gpt-6.1-sol",
+      "requested_reasoning_effort": "medium",
+      "serving_model_confirmed": false,
+      "reserved_slot_released": true
+    },
+    "platform_limit": "Collaboration exposes agent task/status and requested overrides, but does not confirm actual serving-model identity or reasoning effort. Three Luna Max configurations were requested; no fifth agent is active."
+  },
+  "committed_state_baseline_HEAD_45a8152": {
+    "snapshot_kind": "committed_state_baseline_restoration",
+    "commit": "45a815242d07790e628170356f3d4d3c2710775e",
+    "top_level_key_count": 287,
+    "restored_at_utc": "2026-12-02T02:02:14Z",
+    "note": "The prior uncommitted expanded state was overwritten during a local JSON update. No complete duplicate was found in the worktrees or searched session/Git recovery sources; the committed baseline was restored and current active state reconstructed. Uncommitted historical snapshot objects beyond the baseline may be unrecoverable."
+  },
+  "local_source_worktree_snapshot_2026_12_02T13_02_14_PLUS11": {
+    "snapshot_kind": "local_handoff_tracker_and_blocker_reconciliation_unpublished",
+    "observed_at_utc": "2026-12-02T02:02:14Z",
+    "observed_at_local": "2026-12-02T13:02:14+11:00",
+    "timezone": "Australia/Sydney",
+    "local_source_snapshot_ref": "local_source_worktree_snapshot_2026_12_02T13_02_14_PLUS11",
+    "targeted_github_readback_ref": "github_targeted_readback_2026_12_02T01_44_48Z_to_01_44_55Z",
+    "latest_issue_172_progress_comment_ref": "issue_172_comment_metadata_readback_2026_12_02T01_44_55Z_to_01_45_05Z",
+    "latest_issue_172_projectv2_membership_ref": "github_targeted_projectv2_issue_172_membership_readback_2026_12_02T01_44_55Z_to_01_45_05Z",
+    "latest_related_issue_readback_ref": "github_targeted_related_issue_readback_2026_12_02T01_26_01Z_to_01_26_05Z",
+    "latest_backup_accessibility_issue_readback_ref": "github_targeted_related_issue_readback_2026_12_02T01_43_38Z_to_01_43_51Z",
+    "latest_decision_gate_recheck_ref": "github_decision_gate_status_recheck_2026_12_02T01_50_52Z_to_01_50_56Z",
+    "latest_full_reconciliation_ref": "github_readback_2026-12-01T09:29:21Z",
+    "previous_snapshot_ref": "committed_state_baseline_HEAD_45a8152",
+    "local_candidate": {
+      "branch": "codex/tong-panel-candidate-20261116",
+      "head_sha": "45a815242d07790e628170356f3d4d3c2710775e",
+      "tree_sha": "0e5554dbdabad23cad44b3add1f34be98c0e5fa6",
+      "parent_sha": "08b3d31f627bac4bf11ddb2f5522cd3f6e553075",
+      "commits_ahead": 174,
+      "commits_behind": 0,
+      "pushed": false,
+      "modified_path_count": 21,
+      "modified_files": [
+        "AGENTS.md",
+        "README.md",
+        "UPDATES.md",
+        "docs/ADR-009-AUTHENTICATION.md",
+        "docs/AI_AGENT_START_HERE.md",
+        "docs/AI_AGENT_STATE.json",
+        "docs/BLUEPRINT.md",
+        "docs/FEATURE_MATRIX.md",
+        "docs/INSTALLER_SPEC.md",
+        "docs/P0_THREAT_TEST_CROSSWALK.md",
+        "docs/P1_AUTH_DATABASE_PROGRESS.md",
+        "docs/P1_COOKIE_AUTH_BOUNDARY.md",
+        "docs/P1_DEV_PACKAGE_STRUCTURE.md",
+        "docs/P2_ACCEPTANCE_TRACEABILITY.md",
+        "docs/P2_BACKUP_LAB.md",
+        "docs/P2_RESPONSIVE_SITES_FILES_JOURNEYS.md",
+        "docs/RESUME_HANDOFF_2026-11-12.md",
+        "docs/ROADMAP.md",
+        "internal/api/sqlite_file_quota_archive_stage_linux_test.go",
+        "tools/ui-browser/jobs.spec.mjs",
+        "web/test/acme-preflight.test.mjs"
+      ],
+      "modified_documentation_count": 18,
+      "modified_markdown_documentation_count": 17,
+      "modified_test_paths": [
+        "internal/api/sqlite_file_quota_archive_stage_linux_test.go",
+        "tools/ui-browser/jobs.spec.mjs",
+        "web/test/acme-preflight.test.mjs"
+      ],
+      "runtime_source_changes": false,
+      "workflow_changes": false,
+      "untracked_count": 0,
+      "worktree_count": 40,
+      "hosted_exact_head_ci": "none for unpushed local candidate and uncommitted test edits",
+      "comparison_scope": "174 ahead/0 behind is measured against the published remote-tracking integration ref/GitHub PR head 6c9e20e; local integration/pr-reconciliation-20261113 branch ref is stale at 38fe804.",
+      "local_integration_branch_ref_sha": "38fe804",
+      "remote_integration_ref_sha": "6c9e20e2d68267e2fc634ac296e273af51cbcf89"
+    },
+    "host_readiness": {
+      "host_os": "Windows/amd64",
+      "wsl_executable_present": true,
+      "wsl_environment_installed": false,
+      "docker_podman_qemu_virtualbox_vmware_hyperv_runtime_available": false,
+      "go_executable_available_for_fixture_build": false,
+      "dpkg_deb_available": false,
+      "remote_linux_runner_configured": false,
+      "ssh_agent_running": false,
+      "ssh_config_or_directory_present": false,
+      "remote_connection_attempted": false,
+      "linux_validation_blocker": "No local Linux/Go runtime; remote CI requires the uncommitted test change on an authorized pushed/PR ref."
+    },
+    "test_evidence": {
+      "node_acme_preflight": "node --test web/test/acme-preflight.test.mjs passed 11/11 previously; EventTarget pagehide coverage is synthetic. No test rerun during this recovery.",
+      "playwright_acme_pagehide": "Eight selected; beforeAll failed because TONG_UI_FIXTURE_BINARY was unset (1 setup failure, 7 not run, no assertions).",
+      "archive_stage_reconcile_test": "Uncommitted test-only change compares the complete quota row and reservation rows around ErrUsageSnapshotDirty; the full-row enhancement was not compiled or run. The exact-HEAD Linux/amd64 API test binary was cross-compiled but not executed.",
+      "hosted_ci": "No hosted exact-head CI for unpushed 45a or uncommitted test changes.",
+      "limitations": "No runtime source/workflow changes; no phase acceptance evidence.",
+      "markdown_review": "17 active handoff paragraphs updated to latest separate read windows; independent recovery-state review is in progress.",
+      "blueprint_review": "No safe product-runtime slice without owner/security decisions; row 9 UNMET and P3 NOT PROVEN."
+    },
+    "validation_summary": "ACME Node suite previously passed 11/11. Playwright assertions did not run because TONG_UI_FIXTURE_BINARY was unset. Committed exact-HEAD Linux API test binary was cross-compiled but not executed; uncommitted full-row quota/reservation assertion enhancement was not compiled or run. No hosted exact-head result exists.",
+    "machine_state_alias_audit_status": "Reconstructed after committed-baseline restoration; independent strict audit is in progress.",
+    "hosted_ci_for_uncommitted_test": "none",
+    "p2_row_9": "UNMET",
+    "p3_entry": "NOT_PROVEN",
+    "accessibility_155": "human accessibility/usability acceptance remains open",
+    "issue_172_current_approval_values": "unknown; REST fields empty and ProjectV2 returned zero linked items.",
+    "latest_tracker_readback": {
+      "observation_window_start_utc": "2026-12-02T01:43:38Z",
+      "observation_window_end_utc": "2026-12-02T01:50:56Z",
+      "pr_ci_ref": "github_targeted_readback_2026_12_02T01_44_48Z_to_01_44_55Z",
+      "issue_172_ref": "github_targeted_issue_172_readback_2026_12_02T01_44_55Z_to_01_45_05Z",
+      "issue_172_comment_ref": "issue_172_comment_metadata_readback_2026_12_02T01_44_55Z_to_01_45_05Z",
+      "projectsv2_ref": "github_targeted_projectv2_issue_172_membership_readback_2026_12_02T01_44_55Z_to_01_45_05Z",
+      "issues_152_155_ref": "github_targeted_related_issue_readback_2026_12_02T01_43_38Z_to_01_43_51Z",
+      "issues_1_2_3_4_6_ref": "github_targeted_related_issue_readback_2026_12_02T01_26_01Z_to_01_26_05Z",
+      "decision_gate_recheck_ref": "github_decision_gate_status_recheck_2026_12_02T01_50_52Z_to_01_50_56Z",
+      "pr_171": {
+        "state": "open",
+        "draft": true,
+        "merged": false,
+        "head_sha": "6c9e20e2d68267e2fc634ac296e273af51cbcf89",
+        "base_sha": "0aad68e81138a0f226e83e401f90bae4d0b6bddc"
+      },
+      "integration_ref_sha": "6c9e20e2d68267e2fc634ac296e273af51cbcf89",
+      "actions_runs": {
+        "total": 16,
+        "success": 16,
+        "failure": 0,
+        "in_progress": 0
+      },
+      "check_runs": {
+        "total": 31,
+        "completed_success": 30,
+        "failure": 0,
+        "nonterminal": 1,
+        "nonterminal_id": 134417046900,
+        "name": "P2 restore generation consistency model (synthetic only)",
+        "status": "in_progress",
+        "conclusion": "success",
+        "completed_at_utc": "2026-11-17T22:27:02Z",
+        "completed_at_is_stale": true,
+        "combined_status": "pending",
+        "combined_context_count": 0
+      },
+      "issue_172": {
+        "state": "open",
+        "comments": 81,
+        "updated_at_utc": "2026-12-01T23:11:38Z",
+        "latest_comment_id": 7328984597,
+        "rest_issue_field_values": [],
+        "body_note": "Stale c1/0-of-12 body; current approval values unknown."
+      },
+      "issue_152": {
+        "state": "open",
+        "comments": 1,
+        "updated_at_utc": "2026-11-18T18:59:35Z",
+        "latest_comment_id": 6988502541
+      },
+      "issue_155": {
+        "state": "open",
+        "comments": 1,
+        "updated_at_utc": "2026-11-16T01:43:42Z",
+        "latest_comment_id": 6904902985
+      },
+      "projects_v2": {
+        "total_count": 0,
+        "nodes": []
+      },
+      "scope": "Multiple targeted windows above; not a full reconciliation."
+    },
+    "latest_exact_head_ci": {
+      "snapshot_kind": "targeted_pr_ref_actions_checkrun_readback",
+      "repository": "parmtech/Tong-Panel",
+      "observation_window_start_utc": "2026-12-02T01:44:48Z",
+      "observation_window_end_utc": "2026-12-02T01:44:55Z",
+      "pr_171": {
+        "state": "open",
+        "draft": true,
+        "merged": false,
+        "head_sha": "6c9e20e2d68267e2fc634ac296e273af51cbcf89",
+        "base_sha": "0aad68e81138a0f226e83e401f90bae4d0b6bddc"
+      },
+      "integration_ref": {
+        "name": "integration/pr-reconciliation-20261113",
+        "sha": "6c9e20e2d68267e2fc634ac296e273af51cbcf89",
+        "matches_pr_head": true
+      },
+      "actions_runs": {
+        "total": 16,
+        "success": 16,
+        "failure": 0,
+        "in_progress": 0
+      },
+      "check_runs": {
+        "total": 31,
+        "completed_success": 30,
+        "failure": 0,
+        "nonterminal": 1,
+        "nonterminal_id": 134417046900,
+        "name": "P2 restore generation consistency model (synthetic only)",
+        "status": "in_progress",
+        "conclusion": "success",
+        "completed_at_utc": "2026-11-17T22:27:02Z",
+        "completed_at_is_stale": true,
+        "combined_status": "pending",
+        "combined_context_count": 0
+      },
+      "local_candidate": {
+        "head_sha": "45a815242d07790e628170356f3d4d3c2710775e",
+        "modified_path_count": 21,
+        "pushed": false,
+        "separate_from_published_head": true
+      },
+      "scope": "Targeted PR/ref/Actions/check-run reads; not a full reconciliation."
+    },
+    "latest_live_snapshot": {
+      "snapshot_kind": "targeted_multi_window_github_handoff_not_full_reconciliation",
+      "pr_ci_ref": "github_targeted_readback_2026_12_02T01_44_48Z_to_01_44_55Z",
+      "pr_ci_window_start_utc": "2026-12-02T01:44:48Z",
+      "pr_ci_window_end_utc": "2026-12-02T01:44:55Z",
+      "issue_172_ref": "github_targeted_issue_172_readback_2026_12_02T01_44_55Z_to_01_45_05Z",
+      "issue_172_comment_ref": "issue_172_comment_metadata_readback_2026_12_02T01_44_55Z_to_01_45_05Z",
+      "projectsv2_ref": "github_targeted_projectv2_issue_172_membership_readback_2026_12_02T01_44_55Z_to_01_45_05Z",
+      "issue_172_window_start_utc": "2026-12-02T01:44:55Z",
+      "issue_172_window_end_utc": "2026-12-02T01:45:05Z",
+      "issues_152_155_ref": "github_targeted_related_issue_readback_2026_12_02T01_43_38Z_to_01_43_51Z",
+      "issues_152_155_window_start_utc": "2026-12-02T01:43:38Z",
+      "issues_152_155_window_end_utc": "2026-12-02T01:43:51Z",
+      "issues_1_2_3_4_6_ref": "github_targeted_related_issue_readback_2026_12_02T01_26_01Z_to_01_26_05Z",
+      "issues_1_2_3_4_6_window_start_utc": "2026-12-02T01:26:01Z",
+      "issues_1_2_3_4_6_window_end_utc": "2026-12-02T01:26:05Z",
+      "decision_gate_recheck_ref": "github_decision_gate_status_recheck_2026_12_02T01_50_52Z_to_01_50_56Z",
+      "decision_gate_recheck_window_start_utc": "2026-12-02T01:50:52Z",
+      "decision_gate_recheck_window_end_utc": "2026-12-02T01:50:56Z",
+      "full_reconciliation_performed": false,
+      "latest_full_reconciliation_ref": "github_readback_2026-12-01T09:29:21Z"
+    },
+    "latest_comment_readback": {
+      "issue": 172,
+      "comment_id": 7328984597,
+      "created_at_utc": "2026-12-01T23:11:38Z",
+      "readback_window_start_utc": "2026-12-02T01:44:55Z",
+      "readback_window_end_utc": "2026-12-02T01:45:05Z",
+      "latest_of_comments_count": 81,
+      "full_comment_body_read": true,
+      "exact_text_comparison": false,
+      "progress_only": true
+    },
+    "latest_projectv2_membership": {
+      "snapshot_kind": "targeted_issue_172_projectsv2_membership_readback",
+      "observation_window_start_utc": "2026-12-02T01:44:55Z",
+      "observation_window_end_utc": "2026-12-02T01:45:05Z",
+      "returned_total_count": 0,
+      "returned_nodes": [],
+      "scope_note": "No linked ProjectV2 item; no project fields available."
+    },
+    "latest_related_issue_readback": {
+      "snapshot_kind": "targeted_related_issue_readback",
+      "repository": "parmtech/Tong-Panel",
+      "observation_window_start_utc": "2026-12-02T01:26:01Z",
+      "observation_window_end_utc": "2026-12-02T01:26:05Z",
+      "issues": [
+        {
+          "number": 1,
+          "state": "open",
+          "updated_at_utc": "2026-11-12T22:32:52Z",
+          "comment_count": 1,
+          "latest_comment_created_at_utc": "2026-11-12T22:32:52Z",
+          "status": "No recorded ADR acceptance; maintainer and independent reviewer decisions pending."
+        },
+        {
+          "number": 2,
+          "state": "open",
+          "updated_at_utc": "2026-10-27T02:11:43Z",
+          "comment_count": 0,
+          "latest_comment_created_at_utc": null,
+          "status": "Preliminary mitigation is not signed off or an external threat-model review; blockers remain."
+        },
+        {
+          "number": 3,
+          "state": "open",
+          "updated_at_utc": "2026-10-26T01:36:08Z",
+          "comment_count": 0,
+          "latest_comment_created_at_utc": null,
+          "status": "No owner/security approval recorded; OS/architecture targets and phase acceptance remain to approve."
+        },
+        {
+          "number": 4,
+          "state": "open",
+          "updated_at_utc": "2026-10-26T01:36:10Z",
+          "comment_count": 0,
+          "latest_comment_created_at_utc": null,
+          "status": "No owner/security approval recorded; usability tasks/navigation require review."
+        },
+        {
+          "number": 6,
+          "state": "open",
+          "updated_at_utc": "2026-11-12T22:32:54Z",
+          "comment_count": 1,
+          "latest_comment_created_at_utc": "2026-11-12T22:32:54Z",
+          "status": "Public auth remains blocked pending owner/security review and a dated decision."
+        }
+      ],
+      "read_only": true
+    },
+    "latest_backup_accessibility_issue_readback": {
+      "snapshot_kind": "targeted_issue_152_155_comment_readback",
+      "observation_window_start_utc": "2026-12-02T01:43:38Z",
+      "observation_window_end_utc": "2026-12-02T01:43:51Z",
+      "issues": [
+        {
+          "number": 152,
+          "state": "open",
+          "updated_at_utc": "2026-11-18T18:59:35Z",
+          "comment_count": 1,
+          "latest_comment_id": 6988502541,
+          "latest_comment_created_at_utc": "2026-11-18T18:59:35Z",
+          "summary": "Design-only; requests durable read-back/reconciliation for uncertain publication and cleanup/quota settlement/retry authority; no decision or acceptance change; provider, bounds, key custody and authority remain pending."
+        },
+        {
+          "number": 155,
+          "state": "open",
+          "updated_at_utc": "2026-11-16T01:43:42Z",
+          "comment_count": 1,
+          "latest_comment_id": 6904902985,
+          "latest_comment_created_at_utc": "2026-11-16T01:35:56Z",
+          "summary": "Design-only; cited checks were synthetic and did not test authenticated journeys, live handlers, devices or human accessibility/usability; no human acceptance."
+        }
+      ],
+      "read_only": true
+    },
+    "latest_decision_gate_status_recheck": {
+      "snapshot_kind": "decision_gate_status_recheck",
+      "observation_window_start_utc": "2026-12-02T01:50:52Z",
+      "observation_window_end_utc": "2026-12-02T01:50:56Z",
+      "issues_checked": [
+        1,
+        2,
+        3,
+        4,
+        6,
+        152,
+        155,
+        172
+      ],
+      "result": "No new owner/security decision or acceptance change reported. Issue statuses and pending gate conditions match the separate targeted readbacks.",
+      "read_only": true
+    },
+    "latest_full_reconciliation": "github_readback_2026-12-01T09:29:21Z",
+    "publication": "Local candidate remains unpushed; PR #171 remains draft; no merge, deploy, release, or gate change.",
+    "issue_172_body_scope": "Stale 2026-11-17 c1/0-of-12 body; latest comment says individual approvals were not enumerated and gates remain open. Current structured approval values unknown.",
+    "markdown_refresh": {
+      "active_markdown_files_refreshed": 17,
+      "all_active_tracker_paragraphs_use_latest_combined_read": true,
+      "latest_tracker_read_ref": "github_targeted_readback_2026_12_02T01_44_48Z_to_01_44_55Z",
+      "latest_projectv2_ref": "github_targeted_projectv2_issue_172_membership_readback_2026_12_02T01_44_55Z_to_01_45_05Z",
+      "independent_markdown_review": "Independent readback/recovery consistency audit in progress."
+    },
+    "blueprint_review": {
+      "result": "No safe product-runtime slice; owner/security gates remain open.",
+      "p0_06": "unchecked",
+      "p2_row_9": "UNMET",
+      "p3": "NOT_PROVEN",
+      "local_fixture": "No local Linux/Go runtime; no authorized remote ref for uncommitted test.",
+      "hosted_result": "No hosted exact-head CI for local 45a."
+    },
+    "session_roster_ref": "session_roster_observation_2026_12_02T02_02_14Z",
+    "latest_session_roster_ref": "session_roster_observation_2026_12_02T02_02_14Z",
+    "active_snapshot_key": "documentation_handoff_refresh_2026_12_02T13_02_14_PLUS11",
+    "state_recovery_note": "The prior uncommitted expanded state was overwritten during a local JSON update. No complete duplicate was found in the worktrees or searched session/Git recovery sources; the committed baseline was restored and current active state reconstructed. Uncommitted historical snapshot objects beyond the baseline may be unrecoverable.",
+    "latest_full_reconciliation_payload_available": false
+  },
+  "documentation_handoff_refresh_2026_12_02T13_02_14_PLUS11": {
+    "snapshot_kind": "documentation_handoff_refresh_unpublished",
+    "observed_at_utc": "2026-12-02T02:02:14Z",
+    "observed_at_local": "2026-12-02T13:02:14+11:00",
+    "timezone": "Australia/Sydney",
+    "local_source_snapshot_ref": "local_source_worktree_snapshot_2026_12_02T13_02_14_PLUS11",
+    "targeted_github_readback_ref": "github_targeted_readback_2026_12_02T01_44_48Z_to_01_44_55Z",
+    "latest_issue_172_progress_comment_ref": "issue_172_comment_metadata_readback_2026_12_02T01_44_55Z_to_01_45_05Z",
+    "latest_issue_172_projectv2_membership_ref": "github_targeted_projectv2_issue_172_membership_readback_2026_12_02T01_44_55Z_to_01_45_05Z",
+    "latest_related_issue_readback_ref": "github_targeted_related_issue_readback_2026_12_02T01_26_01Z_to_01_26_05Z",
+    "latest_backup_accessibility_issue_readback_ref": "github_targeted_related_issue_readback_2026_12_02T01_43_38Z_to_01_43_51Z",
+    "latest_decision_gate_recheck_ref": "github_decision_gate_status_recheck_2026_12_02T01_50_52Z_to_01_50_56Z",
+    "latest_full_reconciliation_ref": "github_readback_2026-12-01T09:29:21Z",
+    "previous_snapshot_ref": "committed_state_baseline_HEAD_45a8152",
+    "local_candidate": {
+      "branch": "codex/tong-panel-candidate-20261116",
+      "head_sha": "45a815242d07790e628170356f3d4d3c2710775e",
+      "tree_sha": "0e5554dbdabad23cad44b3add1f34be98c0e5fa6",
+      "parent_sha": "08b3d31f627bac4bf11ddb2f5522cd3f6e553075",
+      "commits_ahead": 174,
+      "commits_behind": 0,
+      "pushed": false,
+      "modified_path_count": 21,
+      "modified_files": [
+        "AGENTS.md",
+        "README.md",
+        "UPDATES.md",
+        "docs/ADR-009-AUTHENTICATION.md",
+        "docs/AI_AGENT_START_HERE.md",
+        "docs/AI_AGENT_STATE.json",
+        "docs/BLUEPRINT.md",
+        "docs/FEATURE_MATRIX.md",
+        "docs/INSTALLER_SPEC.md",
+        "docs/P0_THREAT_TEST_CROSSWALK.md",
+        "docs/P1_AUTH_DATABASE_PROGRESS.md",
+        "docs/P1_COOKIE_AUTH_BOUNDARY.md",
+        "docs/P1_DEV_PACKAGE_STRUCTURE.md",
+        "docs/P2_ACCEPTANCE_TRACEABILITY.md",
+        "docs/P2_BACKUP_LAB.md",
+        "docs/P2_RESPONSIVE_SITES_FILES_JOURNEYS.md",
+        "docs/RESUME_HANDOFF_2026-11-12.md",
+        "docs/ROADMAP.md",
+        "internal/api/sqlite_file_quota_archive_stage_linux_test.go",
+        "tools/ui-browser/jobs.spec.mjs",
+        "web/test/acme-preflight.test.mjs"
+      ],
+      "modified_documentation_count": 18,
+      "modified_markdown_documentation_count": 17,
+      "modified_test_paths": [
+        "internal/api/sqlite_file_quota_archive_stage_linux_test.go",
+        "tools/ui-browser/jobs.spec.mjs",
+        "web/test/acme-preflight.test.mjs"
+      ],
+      "runtime_source_changes": false,
+      "workflow_changes": false,
+      "untracked_count": 0,
+      "worktree_count": 40,
+      "hosted_exact_head_ci": "none for unpushed local candidate and uncommitted test edits",
+      "comparison_scope": "174 ahead/0 behind is measured against the published remote-tracking integration ref/GitHub PR head 6c9e20e; local integration/pr-reconciliation-20261113 branch ref is stale at 38fe804.",
+      "local_integration_branch_ref_sha": "38fe804",
+      "remote_integration_ref_sha": "6c9e20e2d68267e2fc634ac296e273af51cbcf89"
+    },
+    "host_readiness": {
+      "host_os": "Windows/amd64",
+      "wsl_executable_present": true,
+      "wsl_environment_installed": false,
+      "docker_podman_qemu_virtualbox_vmware_hyperv_runtime_available": false,
+      "go_executable_available_for_fixture_build": false,
+      "dpkg_deb_available": false,
+      "remote_linux_runner_configured": false,
+      "ssh_agent_running": false,
+      "ssh_config_or_directory_present": false,
+      "remote_connection_attempted": false,
+      "linux_validation_blocker": "No local Linux/Go runtime; remote CI requires the uncommitted test change on an authorized pushed/PR ref."
+    },
+    "test_evidence": {
+      "node_acme_preflight": "node --test web/test/acme-preflight.test.mjs passed 11/11 previously; EventTarget pagehide coverage is synthetic. No test rerun during this recovery.",
+      "playwright_acme_pagehide": "Eight selected; beforeAll failed because TONG_UI_FIXTURE_BINARY was unset (1 setup failure, 7 not run, no assertions).",
+      "archive_stage_reconcile_test": "Uncommitted test-only change compares the complete quota row and reservation rows around ErrUsageSnapshotDirty; the full-row enhancement was not compiled or run. The exact-HEAD Linux/amd64 API test binary was cross-compiled but not executed.",
+      "hosted_ci": "No hosted exact-head CI for unpushed 45a or uncommitted test changes.",
+      "limitations": "No runtime source/workflow changes; no phase acceptance evidence.",
+      "markdown_review": "17 active handoff paragraphs updated to latest separate read windows; independent recovery-state review is in progress.",
+      "blueprint_review": "No safe product-runtime slice without owner/security decisions; row 9 UNMET and P3 NOT PROVEN."
+    },
+    "validation_summary": "ACME Node suite previously passed 11/11. Playwright assertions did not run because TONG_UI_FIXTURE_BINARY was unset. Committed exact-HEAD Linux API test binary was cross-compiled but not executed; uncommitted full-row quota/reservation assertion enhancement was not compiled or run. No hosted exact-head result exists.",
+    "machine_state_alias_audit_status": "Recovered from committed baseline; final duplicate-key and pointer resolution audit is in progress.",
+    "hosted_ci_for_uncommitted_test": "none",
+    "p2_row_9": "UNMET",
+    "p3_entry": "NOT_PROVEN",
+    "accessibility_155": "human accessibility/usability acceptance remains open",
+    "issue_172_current_approval_values": "unknown; REST fields empty and ProjectV2 returned zero linked items.",
+    "latest_tracker_readback": {
+      "observation_window_start_utc": "2026-12-02T01:43:38Z",
+      "observation_window_end_utc": "2026-12-02T01:50:56Z",
+      "pr_ci_ref": "github_targeted_readback_2026_12_02T01_44_48Z_to_01_44_55Z",
+      "issue_172_ref": "github_targeted_issue_172_readback_2026_12_02T01_44_55Z_to_01_45_05Z",
+      "issue_172_comment_ref": "issue_172_comment_metadata_readback_2026_12_02T01_44_55Z_to_01_45_05Z",
+      "projectsv2_ref": "github_targeted_projectv2_issue_172_membership_readback_2026_12_02T01_44_55Z_to_01_45_05Z",
+      "issues_152_155_ref": "github_targeted_related_issue_readback_2026_12_02T01_43_38Z_to_01_43_51Z",
+      "issues_1_2_3_4_6_ref": "github_targeted_related_issue_readback_2026_12_02T01_26_01Z_to_01_26_05Z",
+      "decision_gate_recheck_ref": "github_decision_gate_status_recheck_2026_12_02T01_50_52Z_to_01_50_56Z",
+      "pr_171": {
+        "state": "open",
+        "draft": true,
+        "merged": false,
+        "head_sha": "6c9e20e2d68267e2fc634ac296e273af51cbcf89",
+        "base_sha": "0aad68e81138a0f226e83e401f90bae4d0b6bddc"
+      },
+      "integration_ref_sha": "6c9e20e2d68267e2fc634ac296e273af51cbcf89",
+      "actions_runs": {
+        "total": 16,
+        "success": 16,
+        "failure": 0,
+        "in_progress": 0
+      },
+      "check_runs": {
+        "total": 31,
+        "completed_success": 30,
+        "failure": 0,
+        "nonterminal": 1,
+        "nonterminal_id": 134417046900,
+        "name": "P2 restore generation consistency model (synthetic only)",
+        "status": "in_progress",
+        "conclusion": "success",
+        "completed_at_utc": "2026-11-17T22:27:02Z",
+        "completed_at_is_stale": true,
+        "combined_status": "pending",
+        "combined_context_count": 0
+      },
+      "issue_172": {
+        "state": "open",
+        "comments": 81,
+        "updated_at_utc": "2026-12-01T23:11:38Z",
+        "latest_comment_id": 7328984597,
+        "rest_issue_field_values": [],
+        "body_note": "Stale c1/0-of-12 body; current approval values unknown."
+      },
+      "issue_152": {
+        "state": "open",
+        "comments": 1,
+        "updated_at_utc": "2026-11-18T18:59:35Z",
+        "latest_comment_id": 6988502541
+      },
+      "issue_155": {
+        "state": "open",
+        "comments": 1,
+        "updated_at_utc": "2026-11-16T01:43:42Z",
+        "latest_comment_id": 6904902985
+      },
+      "projects_v2": {
+        "total_count": 0,
+        "nodes": []
+      },
+      "scope": "Multiple targeted windows above; not a full reconciliation."
+    },
+    "latest_exact_head_ci": {
+      "snapshot_kind": "targeted_pr_ref_actions_checkrun_readback",
+      "repository": "parmtech/Tong-Panel",
+      "observation_window_start_utc": "2026-12-02T01:44:48Z",
+      "observation_window_end_utc": "2026-12-02T01:44:55Z",
+      "pr_171": {
+        "state": "open",
+        "draft": true,
+        "merged": false,
+        "head_sha": "6c9e20e2d68267e2fc634ac296e273af51cbcf89",
+        "base_sha": "0aad68e81138a0f226e83e401f90bae4d0b6bddc"
+      },
+      "integration_ref": {
+        "name": "integration/pr-reconciliation-20261113",
+        "sha": "6c9e20e2d68267e2fc634ac296e273af51cbcf89",
+        "matches_pr_head": true
+      },
+      "actions_runs": {
+        "total": 16,
+        "success": 16,
+        "failure": 0,
+        "in_progress": 0
+      },
+      "check_runs": {
+        "total": 31,
+        "completed_success": 30,
+        "failure": 0,
+        "nonterminal": 1,
+        "nonterminal_id": 134417046900,
+        "name": "P2 restore generation consistency model (synthetic only)",
+        "status": "in_progress",
+        "conclusion": "success",
+        "completed_at_utc": "2026-11-17T22:27:02Z",
+        "completed_at_is_stale": true,
+        "combined_status": "pending",
+        "combined_context_count": 0
+      },
+      "local_candidate": {
+        "head_sha": "45a815242d07790e628170356f3d4d3c2710775e",
+        "modified_path_count": 21,
+        "pushed": false,
+        "separate_from_published_head": true
+      },
+      "scope": "Targeted PR/ref/Actions/check-run reads; not a full reconciliation."
+    },
+    "latest_live_snapshot": {
+      "snapshot_kind": "targeted_multi_window_github_handoff_not_full_reconciliation",
+      "pr_ci_ref": "github_targeted_readback_2026_12_02T01_44_48Z_to_01_44_55Z",
+      "pr_ci_window_start_utc": "2026-12-02T01:44:48Z",
+      "pr_ci_window_end_utc": "2026-12-02T01:44:55Z",
+      "issue_172_ref": "github_targeted_issue_172_readback_2026_12_02T01_44_55Z_to_01_45_05Z",
+      "issue_172_comment_ref": "issue_172_comment_metadata_readback_2026_12_02T01_44_55Z_to_01_45_05Z",
+      "projectsv2_ref": "github_targeted_projectv2_issue_172_membership_readback_2026_12_02T01_44_55Z_to_01_45_05Z",
+      "issue_172_window_start_utc": "2026-12-02T01:44:55Z",
+      "issue_172_window_end_utc": "2026-12-02T01:45:05Z",
+      "issues_152_155_ref": "github_targeted_related_issue_readback_2026_12_02T01_43_38Z_to_01_43_51Z",
+      "issues_152_155_window_start_utc": "2026-12-02T01:43:38Z",
+      "issues_152_155_window_end_utc": "2026-12-02T01:43:51Z",
+      "issues_1_2_3_4_6_ref": "github_targeted_related_issue_readback_2026_12_02T01_26_01Z_to_01_26_05Z",
+      "issues_1_2_3_4_6_window_start_utc": "2026-12-02T01:26:01Z",
+      "issues_1_2_3_4_6_window_end_utc": "2026-12-02T01:26:05Z",
+      "decision_gate_recheck_ref": "github_decision_gate_status_recheck_2026_12_02T01_50_52Z_to_01_50_56Z",
+      "decision_gate_recheck_window_start_utc": "2026-12-02T01:50:52Z",
+      "decision_gate_recheck_window_end_utc": "2026-12-02T01:50:56Z",
+      "full_reconciliation_performed": false,
+      "latest_full_reconciliation_ref": "github_readback_2026-12-01T09:29:21Z"
+    },
+    "latest_comment_readback": {
+      "issue": 172,
+      "comment_id": 7328984597,
+      "created_at_utc": "2026-12-01T23:11:38Z",
+      "readback_window_start_utc": "2026-12-02T01:44:55Z",
+      "readback_window_end_utc": "2026-12-02T01:45:05Z",
+      "latest_of_comments_count": 81,
+      "full_comment_body_read": true,
+      "exact_text_comparison": false,
+      "progress_only": true
+    },
+    "latest_projectv2_membership": {
+      "snapshot_kind": "targeted_issue_172_projectsv2_membership_readback",
+      "observation_window_start_utc": "2026-12-02T01:44:55Z",
+      "observation_window_end_utc": "2026-12-02T01:45:05Z",
+      "returned_total_count": 0,
+      "returned_nodes": [],
+      "scope_note": "No linked ProjectV2 item; no project fields available."
+    },
+    "latest_related_issue_readback": {
+      "snapshot_kind": "targeted_related_issue_readback",
+      "repository": "parmtech/Tong-Panel",
+      "observation_window_start_utc": "2026-12-02T01:26:01Z",
+      "observation_window_end_utc": "2026-12-02T01:26:05Z",
+      "issues": [
+        {
+          "number": 1,
+          "state": "open",
+          "updated_at_utc": "2026-11-12T22:32:52Z",
+          "comment_count": 1,
+          "latest_comment_created_at_utc": "2026-11-12T22:32:52Z",
+          "status": "No recorded ADR acceptance; maintainer and independent reviewer decisions pending."
+        },
+        {
+          "number": 2,
+          "state": "open",
+          "updated_at_utc": "2026-10-27T02:11:43Z",
+          "comment_count": 0,
+          "latest_comment_created_at_utc": null,
+          "status": "Preliminary mitigation is not signed off or an external threat-model review; blockers remain."
+        },
+        {
+          "number": 3,
+          "state": "open",
+          "updated_at_utc": "2026-10-26T01:36:08Z",
+          "comment_count": 0,
+          "latest_comment_created_at_utc": null,
+          "status": "No owner/security approval recorded; OS/architecture targets and phase acceptance remain to approve."
+        },
+        {
+          "number": 4,
+          "state": "open",
+          "updated_at_utc": "2026-10-26T01:36:10Z",
+          "comment_count": 0,
+          "latest_comment_created_at_utc": null,
+          "status": "No owner/security approval recorded; usability tasks/navigation require review."
+        },
+        {
+          "number": 6,
+          "state": "open",
+          "updated_at_utc": "2026-11-12T22:32:54Z",
+          "comment_count": 1,
+          "latest_comment_created_at_utc": "2026-11-12T22:32:54Z",
+          "status": "Public auth remains blocked pending owner/security review and a dated decision."
+        }
+      ],
+      "read_only": true
+    },
+    "latest_backup_accessibility_issue_readback": {
+      "snapshot_kind": "targeted_issue_152_155_comment_readback",
+      "observation_window_start_utc": "2026-12-02T01:43:38Z",
+      "observation_window_end_utc": "2026-12-02T01:43:51Z",
+      "issues": [
+        {
+          "number": 152,
+          "state": "open",
+          "updated_at_utc": "2026-11-18T18:59:35Z",
+          "comment_count": 1,
+          "latest_comment_id": 6988502541,
+          "latest_comment_created_at_utc": "2026-11-18T18:59:35Z",
+          "summary": "Design-only; requests durable read-back/reconciliation for uncertain publication and cleanup/quota settlement/retry authority; no decision or acceptance change; provider, bounds, key custody and authority remain pending."
+        },
+        {
+          "number": 155,
+          "state": "open",
+          "updated_at_utc": "2026-11-16T01:43:42Z",
+          "comment_count": 1,
+          "latest_comment_id": 6904902985,
+          "latest_comment_created_at_utc": "2026-11-16T01:35:56Z",
+          "summary": "Design-only; cited checks were synthetic and did not test authenticated journeys, live handlers, devices or human accessibility/usability; no human acceptance."
+        }
+      ],
+      "read_only": true
+    },
+    "latest_decision_gate_status_recheck": {
+      "snapshot_kind": "decision_gate_status_recheck",
+      "observation_window_start_utc": "2026-12-02T01:50:52Z",
+      "observation_window_end_utc": "2026-12-02T01:50:56Z",
+      "issues_checked": [
+        1,
+        2,
+        3,
+        4,
+        6,
+        152,
+        155,
+        172
+      ],
+      "result": "No new owner/security decision or acceptance change reported. Issue statuses and pending gate conditions match the separate targeted readbacks.",
+      "read_only": true
+    },
+    "latest_full_reconciliation": "github_readback_2026-12-01T09:29:21Z",
+    "publication": "Local candidate remains unpushed; PR #171 remains draft; no merge, deploy, release, or gate change.",
+    "issue_172_body_scope": "Stale 2026-11-17 c1/0-of-12 body; latest comment says individual approvals were not enumerated and gates remain open. Current structured approval values unknown.",
+    "markdown_refresh": {
+      "active_markdown_files_refreshed": 17,
+      "all_active_tracker_paragraphs_use_latest_combined_read": true,
+      "latest_tracker_read_ref": "github_targeted_readback_2026_12_02T01_44_48Z_to_01_44_55Z",
+      "latest_projectv2_ref": "github_targeted_projectv2_issue_172_membership_readback_2026_12_02T01_44_55Z_to_01_45_05Z",
+      "independent_markdown_review": "Independent readback/recovery consistency audit in progress."
+    },
+    "blueprint_review": {
+      "result": "No safe product-runtime slice; owner/security gates remain open.",
+      "p0_06": "unchecked",
+      "p2_row_9": "UNMET",
+      "p3": "NOT_PROVEN",
+      "local_fixture": "No local Linux/Go runtime; no authorized remote ref for uncommitted test.",
+      "hosted_result": "No hosted exact-head CI for local 45a."
+    },
+    "session_roster_ref": "session_roster_observation_2026_12_02T02_02_14Z",
+    "latest_session_roster_ref": "session_roster_observation_2026_12_02T02_02_14Z",
+    "active_snapshot_key": "documentation_handoff_refresh_2026_12_02T13_02_14_PLUS11",
+    "state_recovery_note": "The prior uncommitted expanded state was overwritten during a local JSON update. No complete duplicate was found in the worktrees or searched session/Git recovery sources; the committed baseline was restored and current active state reconstructed. Uncommitted historical snapshot objects beyond the baseline may be unrecoverable.",
+    "documentation_handoff_ref": "documentation_handoff_refresh_2026_12_02T13_02_14_PLUS11",
+    "latest_alias_correction_ref": "snapshot_alias_correction_2026_12_02T02_02_14Z",
+    "active_pointer_correction_ref": "snapshot_alias_correction_2026_12_02T02_02_14Z",
+    "alias_correction_summary": "Active handoff/source aliases were reconstructed from the committed 287-key state baseline and current verified files/reads after loss of uncommitted state history; all new readbacks remain separately scoped. Earlier committed history is preserved; no approval/gate changed.",
+    "independent_markdown_review_status": "Independent audit of the updated tracker paragraphs, latest journal and recovered state is in progress.",
+    "latest_readback_refs": {
+      "pr_ci": "github_targeted_readback_2026_12_02T01_44_48Z_to_01_44_55Z",
+      "issue_172": "github_targeted_issue_172_readback_2026_12_02T01_44_55Z_to_01_45_05Z",
+      "issue_172_comment": "issue_172_comment_metadata_readback_2026_12_02T01_44_55Z_to_01_45_05Z",
+      "projectsv2": "github_targeted_projectv2_issue_172_membership_readback_2026_12_02T01_44_55Z_to_01_45_05Z",
+      "issues_152_155": "github_targeted_related_issue_readback_2026_12_02T01_43_38Z_to_01_43_51Z",
+      "issues_1_2_3_4_6": "github_targeted_related_issue_readback_2026_12_02T01_26_01Z_to_01_26_05Z",
+      "decision_gate_recheck": "github_decision_gate_status_recheck_2026_12_02T01_50_52Z_to_01_50_56Z"
+    },
+    "latest_tracker_readback_window": {
+      "start_utc": "2026-12-02T01:26:01Z",
+      "end_utc": "2026-12-02T01:50:56Z",
+      "scope_note": "Multiple targeted reads in separate windows; see per-readback timestamps."
+    },
+    "readme_and_updates_tracker_paragraphs_refreshed": true,
+    "active_tracker_snapshot_paragraphs_updated": 17,
+    "markdown_files_refreshed": [
+      "AGENTS.md",
+      "README.md",
+      "UPDATES.md",
+      "docs/ADR-009-AUTHENTICATION.md",
+      "docs/AI_AGENT_START_HERE.md",
+      "docs/BLUEPRINT.md",
+      "docs/FEATURE_MATRIX.md",
+      "docs/INSTALLER_SPEC.md",
+      "docs/P0_THREAT_TEST_CROSSWALK.md",
+      "docs/P1_AUTH_DATABASE_PROGRESS.md",
+      "docs/P1_COOKIE_AUTH_BOUNDARY.md",
+      "docs/P1_DEV_PACKAGE_STRUCTURE.md",
+      "docs/P2_ACCEPTANCE_TRACEABILITY.md",
+      "docs/P2_BACKUP_LAB.md",
+      "docs/P2_RESPONSIVE_SITES_FILES_JOURNEYS.md",
+      "docs/RESUME_HANDOFF_2026-11-12.md",
+      "docs/ROADMAP.md"
+    ],
+    "current_issue_172_body_scope": "Stale c1/0-of-12 body; latest comment does not enumerate individual approvals. REST issue fields empty and ProjectV2 membership has zero items.",
+    "latest_full_reconciliation_payload_available": false
+  },
+  "current_local_source_update": {
+    "observed_at_utc": "2026-12-02T02:59:22Z",
+    "observed_at_local": "2026-12-02T13:59:22+11:00",
+    "timezone": "Australia/Sydney",
+    "branch": "codex/tong-panel-candidate-20261116",
+    "head": "45a815242d07790e628170356f3d4d3c2710775e",
+    "tree": "0e5554dbdabad23cad44b3add1f34be98c0e5fa6",
+    "parent": "08b3d31f627bac4bf11ddb2f5522cd3f6e553075",
+    "comparison_scope": "Count is relative to the currently published PR/GitHub integration head 6c9e20e; the local integration branch ref is stale and must not be used for this comparison.",
+    "ahead_of_published_pr_and_integration_ref": 174,
+    "behind": 0,
+    "unpushed": true,
+    "published_pr_head": "6c9e20e2d68267e2fc634ac296e273af51cbcf89",
+    "modified_path_count": 22,
+    "markdown_count": 18,
+    "json_state_count": 1,
+    "test_only_count": 3,
+    "modified_paths": [
+      "AGENTS.md",
+      "README.md",
+      "UPDATES.md",
+      "docs/ADR-009-AUTHENTICATION.md",
+      "docs/AI_AGENT_START_HERE.md",
+      "docs/AI_AGENT_STATE.json",
+      "docs/BLUEPRINT.md",
+      "docs/FEATURE_MATRIX.md",
+      "docs/INSTALLER_SPEC.md",
+      "docs/P0_THREAT_TEST_CROSSWALK.md",
+      "docs/P1_AUTH_DATABASE_PROGRESS.md",
+      "docs/P1_COOKIE_AUTH_BOUNDARY.md",
+      "docs/P1_DEV_PACKAGE_STRUCTURE.md",
+      "docs/P2_ACCEPTANCE_TRACEABILITY.md",
+      "docs/P2_BACKUP_LAB.md",
+      "docs/P2_RESPONSIVE_SITES_FILES_JOURNEYS.md",
+      "docs/P3_ENTRY_AND_ACCEPTANCE_TEST_PLAN.md",
+      "docs/RESUME_HANDOFF_2026-11-12.md",
+      "docs/ROADMAP.md",
+      "internal/api/sqlite_file_quota_archive_stage_linux_test.go",
+      "tools/ui-browser/jobs.spec.mjs",
+      "web/test/acme-preflight.test.mjs"
+    ],
+    "runtime_source_changes": false,
+    "workflow_changes": false,
+    "untracked_count": 0,
+    "staged_count": 0,
+    "git_diff_check_status": "Passed after the latest Markdown edits at approximately 2026-12-02T02:57:53Z; only Git LF/CRLF advisory warnings.",
+    "prior_playwright_validation_ref": "local_playwright_validation_2026_12_02T02_48Z",
+    "go_validation_ref": "local_go_validation_2026_12_02T02_25Z",
+    "hosted_exact_head_ci_for_local_edits": false,
+    "linux_quota_test": "Cross-compiled in local_go_validation_2026_12_02T02_25Z; compile-only, not executed."
+  },
+  "current_local_source_candidate": {
+    "observed_at_utc": "2026-12-02T02:59:22Z",
+    "observed_at_local": "2026-12-02T13:59:22+11:00",
+    "timezone": "Australia/Sydney",
+    "branch": "codex/tong-panel-candidate-20261116",
+    "head": "45a815242d07790e628170356f3d4d3c2710775e",
+    "tree": "0e5554dbdabad23cad44b3add1f34be98c0e5fa6",
+    "parent": "08b3d31f627bac4bf11ddb2f5522cd3f6e553075",
+    "comparison_scope": "Count is relative to the currently published PR/GitHub integration head 6c9e20e; the local integration branch ref is stale and must not be used for this comparison.",
+    "ahead_of_published_pr_and_integration_ref": 174,
+    "behind": 0,
+    "unpushed": true,
+    "published_pr_head": "6c9e20e2d68267e2fc634ac296e273af51cbcf89",
+    "modified_path_count": 22,
+    "markdown_count": 18,
+    "json_state_count": 1,
+    "test_only_count": 3,
+    "modified_paths": [
+      "AGENTS.md",
+      "README.md",
+      "UPDATES.md",
+      "docs/ADR-009-AUTHENTICATION.md",
+      "docs/AI_AGENT_START_HERE.md",
+      "docs/AI_AGENT_STATE.json",
+      "docs/BLUEPRINT.md",
+      "docs/FEATURE_MATRIX.md",
+      "docs/INSTALLER_SPEC.md",
+      "docs/P0_THREAT_TEST_CROSSWALK.md",
+      "docs/P1_AUTH_DATABASE_PROGRESS.md",
+      "docs/P1_COOKIE_AUTH_BOUNDARY.md",
+      "docs/P1_DEV_PACKAGE_STRUCTURE.md",
+      "docs/P2_ACCEPTANCE_TRACEABILITY.md",
+      "docs/P2_BACKUP_LAB.md",
+      "docs/P2_RESPONSIVE_SITES_FILES_JOURNEYS.md",
+      "docs/P3_ENTRY_AND_ACCEPTANCE_TEST_PLAN.md",
+      "docs/RESUME_HANDOFF_2026-11-12.md",
+      "docs/ROADMAP.md",
+      "internal/api/sqlite_file_quota_archive_stage_linux_test.go",
+      "tools/ui-browser/jobs.spec.mjs",
+      "web/test/acme-preflight.test.mjs"
+    ],
+    "runtime_source_changes": false,
+    "workflow_changes": false,
+    "untracked_count": 0,
+    "staged_count": 0,
+    "git_diff_check_status": "Passed after the latest Markdown edits at approximately 2026-12-02T02:57:53Z; only Git LF/CRLF advisory warnings.",
+    "prior_playwright_validation_ref": "local_playwright_validation_2026_12_02T02_48Z",
+    "go_validation_ref": "local_go_validation_2026_12_02T02_25Z",
+    "hosted_exact_head_ci_for_local_edits": false,
+    "linux_quota_test": "Cross-compiled in local_go_validation_2026_12_02T02_25Z; compile-only, not executed."
+  },
+  "current_documentation_refresh": {
+    "snapshot_kind": "active documentation and project-state handoff",
+    "observed_at_utc": "2026-12-02T02:59:22Z",
+    "observed_at_local": "2026-12-02T13:59:22+11:00",
+    "previous_snapshot_ref": "documentation_handoff_refresh_2026_12_02T13_38_59_PLUS11",
+    "source_snapshot_ref": "local_source_worktree_snapshot_2026_12_02T13_59_22_PLUS11",
+    "roster_ref": "session_roster_observation_2026_12_02T02_59_22Z",
+    "github_pr_ci_readback_ref": "github_targeted_readback_2026_12_02T02_52_43Z_to_02_54_15Z",
+    "github_issue_readback_ref": "github_targeted_related_issue_readback_2026_12_02T02_13_18Z_to_02_13_31Z",
+    "github_issue_172_comment_ref": "github_issue_172_latest_comment_readback_2026_12_02T02_52_43Z_to_02_54_15Z",
+    "local_validation_refs": [
+      "local_go_validation_2026_12_02T02_25Z",
+      "local_playwright_validation_2026_12_02T02_48Z"
+    ],
+    "active_tracker_paragraphs_refreshed": 5,
+    "active_handoff_sections_refreshed": [
+      "README.md",
+      "docs/BLUEPRINT.md",
+      "docs/AI_AGENT_START_HERE.md",
+      "UPDATES.md",
+      "docs/ROADMAP.md",
+      "docs/P2_ACCEPTANCE_TRACEABILITY.md",
+      "docs/P2_BACKUP_LAB.md",
+      "docs/P2_RESPONSIVE_SITES_FILES_JOURNEYS.md",
+      "docs/FEATURE_MATRIX.md"
+    ],
+    "p3_status_wording_correction": "P2 is in progress at the component-prototype stage, not an integrated/installable alpha; acceptance remains incomplete. P3 remains NOT PROVEN.",
+    "issue_5_status": "Still open. Local Go test/vet checks pass, but the health-only executable boundary and review remain unresolved.",
+    "approval_gate_status": {
+      "P0": "Issues #1–#4 remain open; ADR/security/support/UX decisions unapproved.",
+      "P1": "Issue #6 and authentication/Files DELETE owner-security choices remain open; #5 remains local-only.",
+      "P2": "Backup traceability row 9 UNMET; #152 design-only; #155 human accessibility/usability acceptance open.",
+      "P3": "Entry NOT PROVEN.",
+      "publication": "PR #171 draft/unmerged; local candidate unpushed; no merge/deploy/release."
+    },
+    "state_recovery_note": "The prior uncommitted expanded state was overwritten during a local JSON update. No complete duplicate was found in the worktrees or searched session/Git recovery sources; the committed baseline was restored and current active state reconstructed. Uncommitted historical snapshot objects beyond the baseline may be unrecoverable.",
+    "no_approval_or_gate_inferred": true
+  },
+  "current_handoff_refresh": {
+    "snapshot_kind": "active documentation and project-state handoff",
+    "observed_at_utc": "2026-12-02T02:59:22Z",
+    "observed_at_local": "2026-12-02T13:59:22+11:00",
+    "previous_snapshot_ref": "documentation_handoff_refresh_2026_12_02T13_38_59_PLUS11",
+    "source_snapshot_ref": "local_source_worktree_snapshot_2026_12_02T13_59_22_PLUS11",
+    "roster_ref": "session_roster_observation_2026_12_02T02_59_22Z",
+    "github_pr_ci_readback_ref": "github_targeted_readback_2026_12_02T02_52_43Z_to_02_54_15Z",
+    "github_issue_readback_ref": "github_targeted_related_issue_readback_2026_12_02T02_13_18Z_to_02_13_31Z",
+    "github_issue_172_comment_ref": "github_issue_172_latest_comment_readback_2026_12_02T02_52_43Z_to_02_54_15Z",
+    "local_validation_refs": [
+      "local_go_validation_2026_12_02T02_25Z",
+      "local_playwright_validation_2026_12_02T02_48Z"
+    ],
+    "active_tracker_paragraphs_refreshed": 5,
+    "active_handoff_sections_refreshed": [
+      "README.md",
+      "docs/BLUEPRINT.md",
+      "docs/AI_AGENT_START_HERE.md",
+      "UPDATES.md",
+      "docs/ROADMAP.md",
+      "docs/P2_ACCEPTANCE_TRACEABILITY.md",
+      "docs/P2_BACKUP_LAB.md",
+      "docs/P2_RESPONSIVE_SITES_FILES_JOURNEYS.md",
+      "docs/FEATURE_MATRIX.md"
+    ],
+    "p3_status_wording_correction": "P2 is in progress at the component-prototype stage, not an integrated/installable alpha; acceptance remains incomplete. P3 remains NOT PROVEN.",
+    "issue_5_status": "Still open. Local Go test/vet checks pass, but the health-only executable boundary and review remain unresolved.",
+    "approval_gate_status": {
+      "P0": "Issues #1–#4 remain open; ADR/security/support/UX decisions unapproved.",
+      "P1": "Issue #6 and authentication/Files DELETE owner-security choices remain open; #5 remains local-only.",
+      "P2": "Backup traceability row 9 UNMET; #152 design-only; #155 human accessibility/usability acceptance open.",
+      "P3": "Entry NOT PROVEN.",
+      "publication": "PR #171 draft/unmerged; local candidate unpushed; no merge/deploy/release."
+    },
+    "state_recovery_note": "The prior uncommitted expanded state was overwritten during a local JSON update. No complete duplicate was found in the worktrees or searched session/Git recovery sources; the committed baseline was restored and current active state reconstructed. Uncommitted historical snapshot objects beyond the baseline may be unrecoverable.",
+    "no_approval_or_gate_inferred": true
+  },
+  "current_session_roster": {
+    "observed_at_utc": "2026-12-02T02:38:59Z",
+    "active_agent_count_including_root": 4,
+    "maximum_slots": 4,
+    "root": {
+      "status": "running",
+      "requested_model": "GPT-6 Luna Max",
+      "requested_reasoning_effort": "max",
+      "serving_model_confirmed": false
+    },
+    "active_agents": [
+      {
+        "agent": "/root/state_alias_review_2",
+        "status": "running",
+        "task": "Strict JSON, active pointer/ref, recovery-placeholder, and roster audit after the latest state update",
+        "requested_model": "gpt-6-luna",
+        "requested_reasoning_effort": "max",
+        "serving_model_confirmed": false
+      },
+      {
+        "agent": "/root/quota_p2_evidence_review_2",
+        "status": "running",
+        "task": "Read-only final blueprint and approval-gate coherence review",
+        "requested_model": "gpt-6-luna",
+        "requested_reasoning_effort": "max",
+        "serving_model_confirmed": false
+      },
+      {
+        "agent": "/root/tracker_refresh_review",
+        "status": "running",
+        "task": "Read-only chronology, test-evidence, worktree-count, and issue #5 wording audit",
+        "requested_model": "gpt-6-luna",
+        "requested_reasoning_effort": "max",
+        "serving_model_confirmed": false
+      }
+    ],
+    "sol": {
+      "agent": "/root/quota_stage_security_review_sol",
+      "status": "completed",
+      "task": "Exact-HEAD archive-stage quota consistency review",
+      "requested_model": "gpt-6.1-sol",
+      "requested_reasoning_effort": "medium",
+      "serving_model_confirmed": false,
+      "reserved_slot_released": true
+    },
+    "platform_limit": "Delegation exposes task/status and requested overrides, but not actual serving-model identity or reasoning effort. Three gpt-6-luna/max subagent configurations were requested; no fifth agent is active."
+  },
+  "active_snapshot_key": "documentation_handoff_refresh_2026_12_02T13_59_22_PLUS11",
+  "active_pointer_correction_ref": "snapshot_alias_correction_2026-12-02T02_59_22Z",
+  "current_session_roster_ref": "session_roster_observation_2026_12_02T02_59_22Z",
+  "latest_session_roster_ref": "session_roster_observation_2026_12_02T02_59_22Z",
+  "current_local_source_follow_up_ref": "local_source_worktree_snapshot_2026_12_02T13_59_22_PLUS11",
+  "current_worktree_candidate_ref": "local_source_worktree_snapshot_2026_12_02T13_59_22_PLUS11",
+  "latest_source_snapshot_ref": "local_source_worktree_snapshot_2026_12_02T13_59_22_PLUS11",
+  "current_local_source_snapshot_ref": "local_source_worktree_snapshot_2026_12_02T13_59_22_PLUS11",
+  "latest_local_source_follow_up_ref": "local_source_worktree_snapshot_2026_12_02T13_59_22_PLUS11",
+  "latest_local_state_snapshot_ref": "documentation_handoff_refresh_2026_12_02T13_59_22_PLUS11",
+  "latest_documentation_handoff_snapshot_ref": "documentation_handoff_refresh_2026_12_02T13_59_22_PLUS11",
+  "current_documentation_refresh_ref": "documentation_handoff_refresh_2026_12_02T13_59_22_PLUS11",
+  "current_handoff_refresh_journal_ref": "documentation_handoff_refresh_2026_12_02T13_59_22_PLUS11",
+  "current_documentation_handoff_ref": "documentation_handoff_refresh_2026_12_02T13_59_22_PLUS11",
+  "latest_documentation_handoff_ref": "documentation_handoff_refresh_2026_12_02T13_59_22_PLUS11",
+  "current_follow_up_ref": "github_targeted_readback_2026_12_02T02_52_43Z_to_02_54_15Z",
+  "current_follow_up_readback": "github_targeted_readback_2026_12_02T02_52_43Z_to_02_54_15Z",
+  "latest_github_targeted_readback_ref": "github_targeted_readback_2026_12_02T02_52_43Z_to_02_54_15Z",
+  "latest_github_recheck_ref": "github_targeted_readback_2026_12_02T02_52_43Z_to_02_54_15Z",
+  "latest_live_snapshot_ref": "github_targeted_readback_2026_12_02T02_52_43Z_to_02_54_15Z",
+  "latest_exact_head_ci_snapshot_ref": "github_targeted_readback_2026_12_02T02_52_43Z_to_02_54_15Z",
+  "latest_root_recheck_ref": "github_targeted_readback_2026_12_02T02_52_43Z_to_02_54_15Z",
+  "latest_issue_172_state_readback_ref": "github_targeted_readback_2026_12_02T02_52_43Z_to_02_54_15Z.issue_172",
+  "latest_issue_172_body_readback_ref": "github_targeted_readback_2026_12_02T02_52_43Z_to_02_54_15Z.issue_172",
+  "issue_172_body_readback_ref": "github_targeted_readback_2026_12_02T02_19_45Z.issue_172",
+  "latest_issue_172_rest_fields_readback_ref": "github_targeted_readback_2026_12_02T02_52_43Z_to_02_54_15Z.issue_172",
+  "latest_issue_172_progress_comment_ref": "github_issue_172_latest_comment_readback_2026_12_02T02_52_43Z_to_02_54_15Z",
+  "latest_issue_172_progress_comment_readback_ref": "github_issue_172_latest_comment_readback_2026_12_02T02_52_43Z_to_02_54_15Z",
+  "latest_issue_172_comment_readback_ref": "github_issue_172_latest_comment_readback_2026_12_02T02_52_43Z_to_02_54_15Z",
+  "issue_172_projectv2_membership_ref": "github_targeted_projectv2_issue_172_membership_readback_2026_12_02T01_44_55Z_to_01_45_05Z",
+  "latest_issue_172_projectv2_membership_readback_ref": "github_targeted_projectv2_issue_172_membership_readback_2026_12_02T01_44_55Z_to_01_45_05Z",
+  "latest_projectv2_issue_172_readback_ref": "github_targeted_projectv2_issue_172_membership_readback_2026_12_02T01_44_55Z_to_01_45_05Z",
+  "latest_issue_152_design_comment_readback_ref": "github_targeted_related_issue_readback_2026_12_02T02_13_18Z_to_02_13_31Z.issue_152",
+  "latest_issue_155_design_comment_readback_ref": "github_targeted_related_issue_readback_2026_12_02T02_13_18Z_to_02_13_31Z.issue_155",
+  "latest_backup_accessibility_issue_readback_ref": "github_targeted_related_issue_readback_2026_12_02T02_13_18Z_to_02_13_31Z",
+  "latest_related_issue_readback_ref": "github_targeted_related_issue_readback_2026_12_02T02_13_18Z_to_02_13_31Z",
+  "current_follow_up_related_issue_ref": "github_targeted_related_issue_readback_2026_12_02T02_13_18Z_to_02_13_31Z",
+  "current_follow_up_issue_172_ref": "github_targeted_readback_2026_12_02T02_52_43Z_to_02_54_15Z.issue_172",
+  "current_follow_up_backup_accessibility_ref": "github_targeted_related_issue_readback_2026_12_02T02_13_18Z_to_02_13_31Z",
+  "latest_decision_gate_status_recheck_ref": "github_decision_gate_status_recheck_2026_12_02T01_50_52Z_to_01_50_56Z",
+  "current_published_source_status_ref": "github_targeted_readback_2026_12_02T02_52_43Z_to_02_54_15Z.pr_171",
+  "latest_issue_172_body_readback_at_utc": "2026-12-02T02:54:15Z",
+  "latest_issue_172_rest_fields_readback_at_utc": "2026-12-02T01:45:05Z",
+  "issue_172_latest_comment_exact_text_comparison": false,
+  "latest_full_reconciliation_ref": "github_readback_2026-12-01T09:29:21Z",
+  "state_recovery_note": "The prior uncommitted expanded state was overwritten during a local JSON update. No complete duplicate was found in the worktrees or searched session/Git recovery sources; the committed baseline was restored and current active state reconstructed. Uncommitted historical snapshot objects beyond the baseline may be unrecoverable.",
+  "active_pointer_precedence_note": "Active handoff documentation_handoff_refresh_2026_12_02T13_59_22_PLUS11 observed 2026-12-02T02:59:22Z; local source local_source_worktree_snapshot_2026_12_02T13_59_22_PLUS11 is unpushed at 45a8152 with 22 modified paths. PR/checks/issue #172/latest comment read in window 02:52:43Z–02:54:15Z; #1–#6/#152/#155 read 02:13:18Z–02:13:31Z; ProjectV2 membership last read 01:45:05Z. No gate changed.",
+  "active_snapshot_pointer_note": "Active documentation handoff documentation_handoff_refresh_2026_12_02T13_59_22_PLUS11 points to source local_source_worktree_snapshot_2026_12_02T13_59_22_PLUS11, targeted PR/issue readback github_targeted_readback_2026_12_02T02_52_43Z_to_02_54_15Z, related issue readback github_targeted_related_issue_readback_2026_12_02T02_13_18Z_to_02_13_31Z, roster session_roster_observation_2026_12_02T02_59_22Z, and local Playwright validation local_playwright_validation_2026_12_02T02_48Z. Full-reconciliation payload remains unavailable; do not infer approvals.",
+  "snapshot_alias_correction_2026_12_02T02_02_14Z": {
+    "supersedes_active_alias_values_from": "committed_state_baseline_HEAD_45a8152",
+    "corrected_at_utc": "2026-12-02T02:02:14Z",
+    "active_handoff_ref": "documentation_handoff_refresh_2026_12_02T13_02_14_PLUS11",
+    "active_local_source_ref": "local_source_worktree_snapshot_2026_12_02T13_02_14_PLUS11",
+    "session_roster_ref": "session_roster_observation_2026_12_02T02_02_14Z",
+    "corrected_aliases": [
+      "active_snapshot_key",
+      "current_worktree_candidate",
+      "current_candidate_review",
+      "current_documentation_refresh",
+      "current_local_source_update",
+      "current_session_roster",
+      "current_local_source_candidate",
+      "current_handoff_refresh",
+      "current_handoff_refresh_journal",
+      "current_worktree_changes",
+      "current_session_roster_ref",
+      "active_pointer_precedence_note",
+      "active_snapshot_pointer_note"
+    ],
+    "recovery_note": "The prior uncommitted expanded state was overwritten during a local JSON update. No complete duplicate was found in the worktrees or searched session/Git recovery sources; the committed baseline was restored and current active state reconstructed. Uncommitted historical snapshot objects beyond the baseline may be unrecoverable.",
+    "history_preserved": "Committed 287-key history preserved; latest active refs reconstructed. Uncommitted snapshot history beyond committed baseline could not be recovered.",
+    "history_preserved_as_committed_baseline": true
+  },
+  "github_readback_2026-12-01T09:29:21Z": {
+    "snapshot_kind": "historical_full_reconciliation_pointer_only",
+    "observed_at_utc": "2026-12-01T09:29:21Z",
+    "payload_available": false,
+    "note": "The recovered committed baseline and current session context identify this as the previous latest full reconciliation. Its uncommitted detailed payload was not recoverable; this placeholder resolves the historical ref only and does not recreate or assert the missing details."
+  },
+  "github_targeted_readback_2026_12_02T02_19_45Z": {
+    "observed_at_utc": "2026-12-02T02:38:59Z",
+    "read_scope": "Targeted REST read only; not a full reconciliation or project-field audit.",
+    "pr_171": {
+      "state": "open",
+      "draft": true,
+      "merged": false,
+      "head_sha": "6c9e20e2d68267e2fc634ac296e273af51cbcf89",
+      "base_sha": "0aad68e81138a0f226e83e401f90bae4d0b6bddc"
+    },
+    "published_integration_ref": {
+      "ref": "refs/heads/integration/pr-reconciliation-20261113",
+      "sha": "6c9e20e2d68267e2fc634ac296e273af51cbcf89",
+      "matches_pr_head": true
+    },
+    "actions": {
+      "total": 16,
+      "completed_success": 16,
+      "failed": 0,
+      "in_progress": 0
+    },
+    "check_runs": {
+      "total": 31,
+      "completed_success": 30,
+      "nonterminal": [
+        {
+          "id": 134417046900,
+          "name": "P2 restore generation consistency model (synthetic only)",
+          "status": "in_progress",
+          "conclusion": "success",
+          "completed_at": "2026-11-17T22:27:02Z"
+        }
+      ]
+    },
+    "combined_status": {
+      "state": "pending",
+      "total_contexts": 0
+    },
+    "issue_172": {
+      "state": "open",
+      "comments": 81,
+      "updated_at": "2026-12-01T23:11:38Z",
+      "body_opening_is_stale": true,
+      "body_opening_snapshot": "2026-11-17T16:46:31Z c1",
+      "body_dod": "0/12",
+      "rest_structured_approval_values": "unknown/empty in latest REST field read at 2026-12-02T01:45:05Z",
+      "projectv2_membership": "zero items in latest read at 2026-12-02T01:45:05Z"
+    },
+    "latest_full_reconciliation_ref": "github_readback_2026-12-01T09:29:21Z",
+    "full_reconciliation_payload_available": false
+  },
+  "github_issue_172_latest_comment_readback_2026_12_02T02_19_45Z": {
+    "observed_at_utc": "2026-12-02T02:38:59Z",
+    "comment_id": 7328984597,
+    "created_at": "2026-12-01T23:11:38Z",
+    "updated_at": "2026-12-01T23:11:38Z",
+    "body_scope": "Local verification on unpushed 45a; Linux test binary cross-compiled but not executed; approval fields not enumerated; gates remain open.",
+    "exact_text_comparison_with_prior_copy": false
+  },
+  "github_targeted_related_issue_readback_2026_12_02T02_13_18Z_to_02_13_31Z": {
+    "observation_window_start_utc": "2026-12-02T02:13:18Z",
+    "observation_window_end_utc": "2026-12-02T02:13:31Z",
+    "latest_comments_window_utc": "2026-12-02T02:13:27Z–2026-12-02T02:13:31Z",
+    "read_only": true,
+    "issues_1_to_6": {
+      "1": {
+        "state": "open",
+        "comments": 1,
+        "latest_comment": "No ADR acceptance; coordinate ADR-009 with #6."
+      },
+      "2": {
+        "state": "open",
+        "comments": 0
+      },
+      "3": {
+        "state": "open",
+        "comments": 0,
+        "scope": "P1 MVP scope, support/OS/resource matrix and backlog decisions remain open."
+      },
+      "4": {
+        "state": "open",
+        "comments": 0,
+        "scope": "UX journeys and permission-visibility decisions remain open; distinct from #155 human acceptance."
+      },
+      "5": {
+        "state": "open",
+        "comments": 0,
+        "scope": "Local loopback-only liveness prototype; no root, domain/site operations, secrets, host writes or installation. Local go test ./... and go vet ./... are required."
+      },
+      "6": {
+        "state": "open",
+        "comments": 1,
+        "latest_comment": "No implicit authentication approval; owner/security decisions remain open."
+      }
+    },
+    "issue_152": {
+      "state": "open",
+      "comments": 1,
+      "status": "Design-only; no backup-policy or acceptance change."
+    },
+    "issue_155": {
+      "state": "open",
+      "comments": 1,
+      "status": "No human accessibility/usability acceptance; synthetic evidence remains limited."
+    },
+    "gate_change": false
+  },
+  "local_go_validation_2026_12_02T02_25Z": {
+    "observed_at_utc": "2026-12-02T02:25:00Z (approximate command window)",
+    "head": "45a815242d07790e628170356f3d4d3c2710775e",
+    "toolchain": "go1.27.4 windows/amd64; reused from temp, not installed; PATH change was process-local.",
+    "commands": {
+      "go test ./...": {
+        "result": "passed",
+        "platform": "windows/amd64",
+        "scope": "root module and current worktree; Linux build-tagged tests are not selected."
+      },
+      "go vet ./...": {
+        "result": "passed",
+        "platform": "windows/amd64",
+        "scope": "root module and current worktree."
+      },
+      "GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go test -c -o <temp>/tong-panel-quota-stage-linux-head45a-reverify-20261202.test ./internal/api": {
+        "result": "passed",
+        "execution": "compile only; not run."
+      },
+      "go tool nm <temp>/tong-panel-quota-stage-linux-head45a-reverify-20261202.test": {
+        "result": "passed",
+        "symbols": [
+          "TestQuotaConfigureRetainsStateForArchiveStage",
+          "TestQuotaReconcileRetainsReservationsForArchiveStage"
+        ]
+      }
+    },
+    "linux_test_binary": {
+      "path": "%TEMP%/tong-panel-quota-stage-linux-head45a-reverify-20261202.test",
+      "bytes": 16348878,
+      "executed": false
+    },
+    "git_diff_check": {
+      "result": "passed",
+      "note": "Final rerun was not yet recorded in this snapshot."
+    }
+  },
+  "local_source_worktree_snapshot_2026_12_02T13_38_59_PLUS11": {
+    "observed_at_utc": "2026-12-02T02:38:59Z",
+    "observed_at_local": "2026-12-02T13:38:59+11:00",
+    "branch": "codex/tong-panel-candidate-20261116",
+    "head": "45a815242d07790e628170356f3d4d3c2710775e",
+    "tree": "0e5554dbdabad23cad44b3add1f34be98c0e5fa6",
+    "parent": "08b3d31f627bac4bf11ddb2f5522cd3f6e553075",
+    "ahead_of_published_pr_and_integration_ref": 174,
+    "behind": 0,
+    "unpushed": true,
+    "published_pr_head": "6c9e20e2d68267e2fc634ac296e273af51cbcf89",
+    "modified_path_count": 22,
+    "markdown_count": 18,
+    "json_state_count": 1,
+    "test_only_count": 3,
+    "modified_paths": [
+      "AGENTS.md",
+      "README.md",
+      "UPDATES.md",
+      "docs/ADR-009-AUTHENTICATION.md",
+      "docs/AI_AGENT_START_HERE.md",
+      "docs/AI_AGENT_STATE.json",
+      "docs/BLUEPRINT.md",
+      "docs/FEATURE_MATRIX.md",
+      "docs/INSTALLER_SPEC.md",
+      "docs/P0_THREAT_TEST_CROSSWALK.md",
+      "docs/P1_AUTH_DATABASE_PROGRESS.md",
+      "docs/P1_COOKIE_AUTH_BOUNDARY.md",
+      "docs/P1_DEV_PACKAGE_STRUCTURE.md",
+      "docs/P2_ACCEPTANCE_TRACEABILITY.md",
+      "docs/P2_BACKUP_LAB.md",
+      "docs/P2_RESPONSIVE_SITES_FILES_JOURNEYS.md",
+      "docs/P3_ENTRY_AND_ACCEPTANCE_TEST_PLAN.md",
+      "docs/RESUME_HANDOFF_2026-11-12.md",
+      "docs/ROADMAP.md",
+      "internal/api/sqlite_file_quota_archive_stage_linux_test.go",
+      "tools/ui-browser/jobs.spec.mjs",
+      "web/test/acme-preflight.test.mjs"
+    ],
+    "runtime_source_changes": false,
+    "workflow_changes": false,
+    "untracked_count": 0,
+    "git_diff_check_status": "Final rerun pending at snapshot creation."
+  },
+  "session_roster_observation_2026_12_02T02_38_59Z": {
+    "observed_at_utc": "2026-12-02T02:38:59Z",
+    "active_agent_count_including_root": 4,
+    "maximum_slots": 4,
+    "root": {
+      "status": "running",
+      "requested_model": "GPT-6 Luna Max",
+      "requested_reasoning_effort": "max",
+      "serving_model_confirmed": false
+    },
+    "active_agents": [
+      {
+        "agent": "/root/state_alias_review_2",
+        "status": "running",
+        "task": "Strict JSON, active pointer/ref, recovery-placeholder, and roster audit after the latest state update",
+        "requested_model": "gpt-6-luna",
+        "requested_reasoning_effort": "max",
+        "serving_model_confirmed": false
+      },
+      {
+        "agent": "/root/quota_p2_evidence_review_2",
+        "status": "running",
+        "task": "Read-only final blueprint and approval-gate coherence review",
+        "requested_model": "gpt-6-luna",
+        "requested_reasoning_effort": "max",
+        "serving_model_confirmed": false
+      },
+      {
+        "agent": "/root/tracker_refresh_review",
+        "status": "running",
+        "task": "Read-only chronology, test-evidence, worktree-count, and issue #5 wording audit",
+        "requested_model": "gpt-6-luna",
+        "requested_reasoning_effort": "max",
+        "serving_model_confirmed": false
+      }
+    ],
+    "sol": {
+      "agent": "/root/quota_stage_security_review_sol",
+      "status": "completed",
+      "task": "Exact-HEAD archive-stage quota consistency review",
+      "requested_model": "gpt-6.1-sol",
+      "requested_reasoning_effort": "medium",
+      "serving_model_confirmed": false,
+      "reserved_slot_released": true
+    },
+    "platform_limit": "Delegation exposes task/status and requested overrides, but not actual serving-model identity or reasoning effort. Three gpt-6-luna/max subagent configurations were requested; no fifth agent is active."
+  },
+  "documentation_handoff_refresh_2026_12_02T13_38_59_PLUS11": {
+    "snapshot_kind": "active documentation and project-state handoff",
+    "observed_at_utc": "2026-12-02T02:38:59Z",
+    "observed_at_local": "2026-12-02T13:38:59+11:00",
+    "previous_snapshot_ref": "documentation_handoff_refresh_2026_12_02T13_02_14_PLUS11",
+    "source_snapshot_ref": "local_source_worktree_snapshot_2026_12_02T13_38_59_PLUS11",
+    "roster_ref": "session_roster_observation_2026_12_02T02_38_59Z",
+    "github_pr_ci_readback_ref": "github_targeted_readback_2026_12_02T02_19_45Z",
+    "github_issue_readback_ref": "github_targeted_related_issue_readback_2026_12_02T02_13_18Z_to_02_13_31Z",
+    "github_issue_172_comment_ref": "github_issue_172_latest_comment_readback_2026_12_02T02_19_45Z",
+    "local_validation_ref": "local_go_validation_2026_12_02T02_25Z",
+    "active_tracker_paragraphs_refreshed": 17,
+    "p3_status_wording_correction": "P2 is in progress at the component-prototype stage, but is not an integrated or installable alpha; P2 acceptance remains incomplete. P3 remains NOT PROVEN.",
+    "issue_5_status": "Still open. Local Go test/vet pass; current health-only executable boundary and review remain unresolved.",
+    "approval_gate_status": {
+      "P0": "Issues #1–#4 remain open; ADR/security/support/UX decisions unapproved.",
+      "P1": "Issue #6 and authentication/Files DELETE owner-security choices remain open; #5 remains a local prototype ticket.",
+      "P2": "Backup traceability row 9 UNMET; #152 design-only; #155 human accessibility/usability acceptance open.",
+      "P3": "Entry NOT PROVEN.",
+      "publication": "PR #171 draft/unmerged; candidate unpushed; no merge/deploy/release."
+    },
+    "state_recovery_note": "The prior uncommitted expanded state was overwritten during a local JSON update. No complete duplicate was found in the worktrees or searched session/Git recovery sources; the committed baseline was restored and current active state reconstructed. Uncommitted historical snapshot objects beyond the baseline may be unrecoverable.",
+    "no_approval_or_gate_inferred": true
+  },
+  "latest_full_reconciliation_payload_available": false,
+  "latest_live_snapshot_2026_11_17T18_46_58Z": {
     "observed_at_utc": "2026-11-17T18:46:58Z",
-    "published_c1_head": "c1fbf710e2b530d3b9778fc2ac2f2a53b6ba94c2",
-    "exact_head_ci_observed_at_utc": "2026-11-17T16:52:07Z",
-    "github_read_window_start_utc": "2026-11-17T18:46:49Z",
-    "github_read_window_end_utc": "2026-11-17T18:46:58Z",
-    "github_body_readback_window_utc": "2026-11-17T18:46:49Z–18:46:58Z",
-    "pr_api_updated_at_utc": "2026-11-17T16:48:42Z",
-    "issue_172_api_updated_at_utc": "2026-11-17T16:49:16Z",
-    "issue_152_api_updated_at_utc": "2026-11-16T19:00:59Z",
-    "p2_suite_snapshot_observed_at_utc": "2026-11-17T17:54:08Z",
-    "p0_crosswalk_snapshot_observed_at_utc": "2026-11-17T17:44Z",
-    "clean_vm_regression_snapshot_observed_at_utc": "2026-11-17T17:48:27Z",
-    "scheduled_handoff_qa_note": "QA confirmed the value guard with canonical retry_contract.Identity injected; caller must configure that type. Fixture consistency only, not authorization.",
-    "additional_local_scope_refs": [
+    "observation_time_precision": "GitHub read window 2026-11-17T18:46:49Z–18:46:58Z",
+    "observation_window_start_utc": "2026-11-17T18:46:49Z",
+    "observation_window_end_utc": "2026-11-17T18:46:58Z",
+    "snapshot_source": "PR #171/ref, issue #172, issue #152, and current body openings were reread through GitHub in the 2026-11-17T18:46:49Z–18:46:58Z window. The terminal exact-head c1 CI result remains the observation at 2026-11-17T16:52:07Z.",
+    "pr": 171,
+    "pr_state": "open_draft_unmerged",
+    "pr_head_sha": "c1fbf710e2b530d3b9778fc2ac2f2a53b6ba94c2",
+    "pr_head_tree_sha": "50b4501ad867664c298ad6a5b1f3d64362efa239",
+    "pr_head_parent_sha": "3f8cc51cf78b3920292a0c90cde8086ab15e17e1",
+    "pr_base_sha": "0aad68e81138a0f226e83e401f90bae4d0b6bddc",
+    "branch_ref": "integration/pr-reconciliation-20261113",
+    "branch_ref_matches_pr_head": true,
+    "pull_request_workflows_total": 13,
+    "pull_request_workflow_terminal_failures": 0,
+    "pull_request_workflow_status_summary": "13/13 PR-event Actions workflows succeeded; zero failures; P2 clean VM run 44124596264 completed successfully.",
+    "pull_request_check_runs_total": 26,
+    "pull_request_check_terminal_failures": 0,
+    "pull_request_check_status_summary": "26/26 checks succeeded; zero failures. P2 Debian and Ubuntu jobs both completed through step 18, cleanup, Complete.",
+    "workflow_run_ids": {
+      "pull_request": {
+        "isolated_go_prototype": 44124596912,
+        "offline_models": 44124597065,
+        "sqlite_schema": 44124596530,
+        "p1_developer_smoke": 44124596787,
+        "ui": 44124596917,
+        "p1_gate_inventory": 44124596482,
+        "vulnerability": 44124596868,
+        "static_security": 44124596763,
+        "unsigned_developer_package": 44124596137,
+        "jobs_browser": 44124596523,
+        "p2_clean_vm": 44124596264,
+        "current_api_contract": 44124596473,
+        "go_checks": 44124596142
+      }
+    },
+    "workflow_ids_complete": true,
+    "check_run_ids_observed_subset": [
+      {
+        "id": 134184809724,
+        "name": "P2 retry",
+        "status": "success"
+      },
+      {
+        "id": 134184809534,
+        "name": "restore-generation",
+        "status": "success"
+      },
+      {
+        "id": 134184809837,
+        "name": "schedule-run",
+        "status": "success"
+      },
+      {
+        "id": 134184803775,
+        "name": "Ubuntu job",
+        "status": "success",
+        "completion_evidence": [
+          "step 18",
+          "cleanup",
+          "Complete"
+        ]
+      },
+      {
+        "id": 134184804136,
+        "name": "Debian job",
+        "status": "success",
+        "completion_evidence": [
+          "step 18",
+          "cleanup",
+          "Complete"
+        ]
+      }
+    ],
+    "check_ids_complete": false,
+    "push_event_run_inventory": "not reported in this observation",
+    "issue_172_state": "open",
+    "issue_172_dod_total": 12,
+    "issue_172_dod_checked": 0,
+    "issue_172_dod_unchecked": 12,
+    "issue_172_approval_fields_false": 9,
+    "product_support_approval": false,
+    "issue_172_state_observed_at_utc": "2026-11-17T18:46:58Z",
+    "issue_172_read_at_utc": "2026-11-17T18:46:58Z",
+    "issue_172_updated_at_returned_in_this_read": "2026-11-17T16:49:16Z",
+    "issue_152_state": "open",
+    "issue_152_body_scope": "design_only",
+    "issue_152_state_observed_at_utc": "2026-11-17T18:46:58Z",
+    "issue_152_read_at_utc": "2026-11-17T18:46:58Z",
+    "issue_152_updated_at_returned_in_this_read": "2026-11-16T19:00:59Z",
+    "gates_changed": false,
+    "pending_decisions_changed": false,
+    "raw_vm_or_serial_logs_read": false,
+    "raw_vm_or_serial_logs_read_note": "No raw VM or serial logs were read.",
+    "p2_clean_vm_run_id": 44124596264,
+    "body_snapshot_state": "PR #171 and issue #172 bodies were reread in window 2026-11-17T18:46:49Z–18:46:58Z; both current openings contain exact c1fbf710e2b530d3b9778fc2ac2f2a53b6ba94c2. PR API updated_at=2026-11-17T16:48:42Z (49,305 characters; 49,388 UTF-8 bytes). Issue #172 API updated_at=2026-11-17T16:49:16Z (26,259 characters; 26,302 UTF-8 bytes). Issue #172 remains 0/12 with nine approval fields false; #152 remains open/design-only with API updated_at=2026-11-16T19:00:59Z.",
+    "prepublication_18_path_archive_ref": "current_post_3f_uncommitted_candidate",
+    "previous_3f_exact_ci_archive_ref": "latest_exact_head_ci_3f8cc51",
+    "static_snapshot_note": "Static snapshot: PR/ref and issue/body state were read in window 2026-11-17T18:46:49Z–18:46:58Z; terminal c1 exact-head CI was observed at 2026-11-17T16:52:07Z. Reread before further action; no merge, acceptance, or release decision is inferred.",
+    "pull_request_workflows_success": 13,
+    "pull_request_workflows_in_progress": 0,
+    "pull_request_workflows_failure": 0,
+    "pull_request_workflow_run_statuses": {
+      "isolated_go_prototype": "success",
+      "offline_models": "success",
+      "sqlite_schema": "success",
+      "p1_developer_smoke": "success",
+      "ui": "success",
+      "p1_gate_inventory": "success",
+      "vulnerability": "success",
+      "static_security": "success",
+      "unsigned_developer_package": "success",
+      "jobs_browser": "success",
+      "p2_clean_vm": "success",
+      "current_api_contract": "success",
+      "go_checks": "success"
+    },
+    "workflow_runs_total_same_sha_all_events": 13,
+    "check_runs_total_same_sha_all_events": 26,
+    "pull_request_check_runs_success": 26,
+    "pull_request_check_runs_in_progress": 0,
+    "pull_request_check_runs_failure": 0,
+    "pending": {
+      "workflow_runs": 0,
+      "checks": 0
+    },
+    "failures": [],
+    "current_local_follow_up_ref": "current_post_c1_uncommitted_follow_up",
+    "current_local_follow_up_path_count": 8,
+    "current_local_follow_up_hosted_ci": "No post-c1 local follow-up has hosted CI; API-contract CI is pending for the OpenAPI module, and the P2 retention wiring, separate workflow scopes, P0/P1 tests, and clean-VM regression remain outside c1 CI.",
+    "previous_c1_initial_pending_snapshot_ref": "historical_c1_initial_pending_snapshot_2026_11_17T16_20_40Z",
+    "offline_model_run_id": 44124597065,
+    "offline_model_run_status": "success",
+    "p2_clean_vm_run_status": "success",
+    "p2_clean_vm_jobs": {
+      "ubuntu": {
+        "check_id": 134184803775,
+        "status": "success",
+        "completion_evidence": [
+          "step 18",
+          "cleanup",
+          "Complete"
+        ]
+      },
+      "debian": {
+        "check_id": 134184804136,
+        "status": "success",
+        "completion_evidence": [
+          "step 18",
+          "cleanup",
+          "Complete"
+        ]
+      }
+    },
+    "previous_c1_in_progress_snapshot_ref": "historical_c1_in_progress_snapshot_2026_11_17T16_40_28Z",
+    "pr_state_observed_at_utc": "2026-11-17T18:46:49Z",
+    "pr_updated_at_returned_in_this_read": "2026-11-17T16:48:42Z",
+    "pr_body_updated_at_utc": "2026-11-17T16:48:42Z",
+    "pr_body_readback_at_utc": "2026-11-17T18:46:58Z",
+    "pr_body_read_window_start_utc": "2026-11-17T18:46:49Z",
+    "pr_body_read_window_end_utc": "2026-11-17T18:46:58Z",
+    "pr_body_snapshot_head_sha": "c1fbf710e2b530d3b9778fc2ac2f2a53b6ba94c2",
+    "pr_body_contains_current_head": true,
+    "pr_body_chars": 49305,
+    "pr_body_bytes_utf8": 49388,
+    "body_snapshots_stale": false,
+    "issue_172_body_updated_at_utc": "2026-11-17T16:49:16Z",
+    "issue_172_body_readback_at_utc": "2026-11-17T18:46:58Z",
+    "issue_172_body_read_window_start_utc": "2026-11-17T18:46:49Z",
+    "issue_172_body_read_window_end_utc": "2026-11-17T18:46:58Z",
+    "issue_172_body_snapshot_head_sha": "c1fbf710e2b530d3b9778fc2ac2f2a53b6ba94c2",
+    "issue_172_body_contains_current_head": true,
+    "issue_172_body_chars": 26259,
+    "issue_172_body_bytes_utf8": 26302,
+    "issue_152_body_readback_at_utc": "2026-11-17T18:46:58Z",
+    "issue_152_body_chars": 2957,
+    "issue_152_body_bytes_utf8": 2957,
+    "current_local_follow_up_path_count_scope": "Eight-path count applies only to current_post_c1_uncommitted_follow_up; all sibling model, workflow, validator, and regression scopes are recorded separately and no total worktree path count is asserted.",
+    "separate_backup_retry_tenant_scope_follow_up_ref": "current_post_c1_backup_retry_tenant_scope_follow_up",
+    "separate_backup_retry_tenant_scope_path_count": 3,
+    "separate_backup_retry_tenant_scope_hosted_ci": "not_run",
+    "separate_backup_retry_tenant_scope_test_result": "43/43 focused synthetic model tests passed",
+    "separate_backup_retry_tenant_scope_review": "Independently reviewed; no counterexample found.",
+    "separate_backup_retry_tenant_scope_scope_note": "Synthetic fixture only; tenant ID is not authorization.",
+    "additional_local_follow_up_refs": [
+      "current_post_c1_scheduled_backup_handoff_follow_up",
+      "current_post_c1_restore_generation_uncertainty_follow_up",
+      "current_workflow_hardening_follow_up",
       "current_additional_workflow_pinning_follow_up",
       "current_openapi_report_decoder_follow_up",
+      "current_p0_crosswalk_auditor_follow_up",
+      "current_clean_vm_metadata_regression_follow_up",
       "current_p1_09_test_follow_up"
+    ]
+  },
+  "historical_published_source_checkpoint_c1fbf71": {
+    "sha": "c1fbf710e2b530d3b9778fc2ac2f2a53b6ba94c2",
+    "tree_sha": "50b4501ad867664c298ad6a5b1f3d64362efa239",
+    "parent": "3f8cc51cf78b3920292a0c90cde8086ab15e17e1",
+    "base_main_sha": "0aad68e81138a0f226e83e401f90bae4d0b6bddc",
+    "pushed": true,
+    "scope": "Published handoff state refresh only; 8-path retention-delete follow-up remains uncommitted and separate.",
+    "published_ci_status": "passed_terminal",
+    "published_ci_ref": "latest_exact_head_ci_c1fbf71",
+    "workflow_run_ids": {
+      "pull_request": {
+        "isolated_go_prototype": 44124596912,
+        "offline_models": 44124597065,
+        "sqlite_schema": 44124596530,
+        "p1_developer_smoke": 44124596787,
+        "ui": 44124596917,
+        "p1_gate_inventory": 44124596482,
+        "vulnerability": 44124596868,
+        "static_security": 44124596763,
+        "unsigned_developer_package": 44124596137,
+        "jobs_browser": 44124596523,
+        "p2_clean_vm": 44124596264,
+        "current_api_contract": 44124596473,
+        "go_checks": 44124596142
+      }
+    },
+    "workflow_run_statuses": {
+      "pull_request": {
+        "isolated_go_prototype": "success",
+        "offline_models": "success",
+        "sqlite_schema": "success",
+        "p1_developer_smoke": "success",
+        "ui": "success",
+        "p1_gate_inventory": "success",
+        "vulnerability": "success",
+        "static_security": "success",
+        "unsigned_developer_package": "success",
+        "jobs_browser": "success",
+        "p2_clean_vm": "success",
+        "current_api_contract": "success",
+        "go_checks": "success"
+      }
+    },
+    "workflow_ids_complete": true,
+    "check_run_ids_observed_subset": [
+      {
+        "id": 134184809724,
+        "name": "P2 retry",
+        "status": "success"
+      },
+      {
+        "id": 134184809534,
+        "name": "restore-generation",
+        "status": "success"
+      },
+      {
+        "id": 134184809837,
+        "name": "schedule-run",
+        "status": "success"
+      },
+      {
+        "id": 134184803775,
+        "name": "Ubuntu job",
+        "status": "success",
+        "completion_evidence": [
+          "step 18",
+          "cleanup",
+          "Complete"
+        ]
+      },
+      {
+        "id": 134184804136,
+        "name": "Debian job",
+        "status": "success",
+        "completion_evidence": [
+          "step 18",
+          "cleanup",
+          "Complete"
+        ]
+      }
     ],
-    "scope_note": "Local documentation/state refresh only; no GitHub write. c1 CI and its observation time are unchanged. Historical snapshots/body suffixes, exact eight-path retention inventory, and sibling inventory boundaries are preserved; no aggregate path count is asserted."
-  }
+    "check_ids_complete": false,
+    "local_follow_up_ref": "current_post_c1_uncommitted_follow_up",
+    "local_follow_up_path_count": 8,
+    "local_follow_up_test_result": "Retention-delete model 12/12 root-verified; reciprocal Go tests not run locally because Go/WSL/gofmt unavailable.",
+    "local_follow_up_hosted_ci": "not run; retention workflow wiring has no hosted result yet",
+    "raw_vm_or_serial_logs_read": false,
+    "raw_vm_or_serial_logs_read_note": "No raw VM or serial logs were read.",
+    "next": "Wait for the P2 clean VM workflow and Ubuntu job to finish, then reread exact-head CI. Keep the eight-path follow-up separate; run reciprocal Go tests when the required local toolchain is available.",
+    "observed_at_utc": "2026-11-17T16:52:07Z"
+  },
+  "github_targeted_readback_2026_12_02T02_52_43Z_to_02_54_15Z": {
+    "observed_at_utc": "2026-12-02T02:54:15Z",
+    "observation_window_start_utc": "2026-12-02T02:52:43Z",
+    "observation_window_end_utc": "2026-12-02T02:54:15Z",
+    "observation_time_precision": "Targeted reads were made in the listed window; recorded end is the coordinator clock after the last GitHub read.",
+    "read_scope": "Targeted GitHub REST only: PR #171, published integration ref, Actions runs, check-runs, combined status, issue #172 body and latest comment. Not a full reconciliation or current ProjectV2/approval-field audit.",
+    "pr_171": {
+      "state": "open",
+      "draft": true,
+      "merged": false,
+      "head_sha": "6c9e20e2d68267e2fc634ac296e273af51cbcf89",
+      "head_tree_sha": "ab813d1f00ca530b0a4a43b7d200ff9195cf6d5f",
+      "head_parent_sha": "9fc64a7aa3dbeab574d498999a4b21dc1cb2e621",
+      "base_sha": "0aad68e81138a0f226e83e401f90bae4d0b6bddc"
+    },
+    "published_integration_ref": {
+      "ref": "refs/heads/integration/pr-reconciliation-20261113",
+      "sha": "6c9e20e2d68267e2fc634ac296e273af51cbcf89",
+      "matches_pr_head": true
+    },
+    "actions": {
+      "total": 16,
+      "completed_success": 16,
+      "failed": 0,
+      "in_progress": 0,
+      "events": {
+        "pull_request": 13,
+        "push": 3
+      },
+      "head_sha": "6c9e20e2d68267e2fc634ac296e273af51cbcf89"
+    },
+    "check_runs": {
+      "total": 31,
+      "completed_success": 30,
+      "failed": 0,
+      "nonterminal": [
+        {
+          "id": 134417046900,
+          "name": "P2 restore generation consistency model (synthetic only)",
+          "status": "in_progress",
+          "conclusion": "success",
+          "completed_at": "2026-11-17T22:27:02Z"
+        }
+      ]
+    },
+    "combined_status": {
+      "state": "pending",
+      "total_contexts": 0,
+      "head_sha": "6c9e20e2d68267e2fc634ac296e273af51cbcf89"
+    },
+    "issue_172": {
+      "state": "open",
+      "comments": 81,
+      "updated_at": "2026-12-01T23:11:38Z",
+      "body_opening_is_stale": true,
+      "body_opening_snapshot": "2026-11-17T16:46:31Z c1",
+      "body_dod": "0/12",
+      "latest_comment_ref": "github_issue_172_latest_comment_readback_2026_12_02T02_52_43Z_to_02_54_15Z",
+      "latest_comment_id": 7328984597,
+      "latest_comment_says_approvals_not_enumerated": true,
+      "rest_approval_fields": "unknown; last field audit 2026-12-02T01:45:05Z",
+      "projectv2_membership": "zero items in last read 2026-12-02T01:45:05Z"
+    },
+    "latest_full_reconciliation_ref": "github_readback_2026-12-01T09:29:21Z",
+    "full_reconciliation_payload_available": false
+  },
+  "github_issue_172_latest_comment_readback_2026_12_02T02_52_43Z_to_02_54_15Z": {
+    "observed_at_utc": "2026-12-02T02:54:15Z",
+    "observation_window_start_utc": "2026-12-02T02:52:43Z",
+    "observation_window_end_utc": "2026-12-02T02:54:15Z",
+    "comment_id": 7328984597,
+    "created_at": "2026-12-01T23:11:38Z",
+    "updated_at": "2026-12-01T23:11:38Z",
+    "body_scope": "Latest #172 comment rest-read in this window. Prior verified summary records local verification on unpushed 45a, Linux test binary compile-only, individual approval fields not enumerated, gates remain open. No exact-text comparison or approval inference was made.",
+    "exact_text_comparison_with_prior_copy": false,
+    "source_readback_ref": "github_targeted_readback_2026_12_02T02_52_43Z_to_02_54_15Z.issue_172"
+  },
+  "local_playwright_validation_2026_12_02T02_48Z": {
+    "observed_at_utc": "2026-12-02T02:48:00Z (approximate command window)",
+    "head": "45a815242d07790e628170356f3d4d3c2710775e",
+    "worktree_scope": "Current dirty 45a worktree; three uncommitted test-only changes were present.",
+    "platform": "windows/amd64; Playwright local browser suite",
+    "fixture_binary": "%TEMP%/tong-ui-browser-local-head45a-20261202.test.exe",
+    "fixture_instrumentation": "No race instrumentation; temporary binary outside repository.",
+    "fixture_env": "TONG_UI_FIXTURE_BINARY was set only for the npm test process.",
+    "selected": 175,
+    "passed": 174,
+    "skipped": 1,
+    "failed": 0,
+    "skip": "Expected Linux-only real pinned-tenant-root Files test; suite source skips this case on non-Linux hosts.",
+    "acme_lifecycle": "All eight ACME loaded/pending lifecycle cases passed; pagehide was dispatched synthetically, not delivered by a real unload.",
+    "hosted_exact_head_result": false,
+    "acceptance_limit": "Local component/browser evidence only; no hosted exact-head CI, Linux runtime, real unload delivery, or phase acceptance."
+  },
+  "local_source_worktree_snapshot_2026_12_02T13_59_22_PLUS11": {
+    "observed_at_utc": "2026-12-02T02:59:22Z",
+    "observed_at_local": "2026-12-02T13:59:22+11:00",
+    "timezone": "Australia/Sydney",
+    "branch": "codex/tong-panel-candidate-20261116",
+    "head": "45a815242d07790e628170356f3d4d3c2710775e",
+    "tree": "0e5554dbdabad23cad44b3add1f34be98c0e5fa6",
+    "parent": "08b3d31f627bac4bf11ddb2f5522cd3f6e553075",
+    "comparison_scope": "Count is relative to the currently published PR/GitHub integration head 6c9e20e; the local integration branch ref is stale and must not be used for this comparison.",
+    "ahead_of_published_pr_and_integration_ref": 174,
+    "behind": 0,
+    "unpushed": true,
+    "published_pr_head": "6c9e20e2d68267e2fc634ac296e273af51cbcf89",
+    "modified_path_count": 22,
+    "markdown_count": 18,
+    "json_state_count": 1,
+    "test_only_count": 3,
+    "modified_paths": [
+      "AGENTS.md",
+      "README.md",
+      "UPDATES.md",
+      "docs/ADR-009-AUTHENTICATION.md",
+      "docs/AI_AGENT_START_HERE.md",
+      "docs/AI_AGENT_STATE.json",
+      "docs/BLUEPRINT.md",
+      "docs/FEATURE_MATRIX.md",
+      "docs/INSTALLER_SPEC.md",
+      "docs/P0_THREAT_TEST_CROSSWALK.md",
+      "docs/P1_AUTH_DATABASE_PROGRESS.md",
+      "docs/P1_COOKIE_AUTH_BOUNDARY.md",
+      "docs/P1_DEV_PACKAGE_STRUCTURE.md",
+      "docs/P2_ACCEPTANCE_TRACEABILITY.md",
+      "docs/P2_BACKUP_LAB.md",
+      "docs/P2_RESPONSIVE_SITES_FILES_JOURNEYS.md",
+      "docs/P3_ENTRY_AND_ACCEPTANCE_TEST_PLAN.md",
+      "docs/RESUME_HANDOFF_2026-11-12.md",
+      "docs/ROADMAP.md",
+      "internal/api/sqlite_file_quota_archive_stage_linux_test.go",
+      "tools/ui-browser/jobs.spec.mjs",
+      "web/test/acme-preflight.test.mjs"
+    ],
+    "runtime_source_changes": false,
+    "workflow_changes": false,
+    "untracked_count": 0,
+    "staged_count": 0,
+    "git_diff_check_status": "Passed after the latest Markdown edits at approximately 2026-12-02T02:57:53Z; only Git LF/CRLF advisory warnings.",
+    "prior_playwright_validation_ref": "local_playwright_validation_2026_12_02T02_48Z",
+    "go_validation_ref": "local_go_validation_2026_12_02T02_25Z",
+    "hosted_exact_head_ci_for_local_edits": false,
+    "linux_quota_test": "Cross-compiled in local_go_validation_2026_12_02T02_25Z; compile-only, not executed."
+  },
+  "session_roster_observation_2026_12_02T02_59_22Z": {
+    "observed_at_utc": "2026-12-02T02:59:22Z",
+    "active_agent_count_including_root": 4,
+    "maximum_slots": 4,
+    "root": {
+      "status": "running",
+      "requested_model": "GPT-6 Luna Max",
+      "requested_reasoning_effort": "max",
+      "serving_model_confirmed": false
+    },
+    "active_agents": [
+      {
+        "agent": "/root/state_alias_review_2",
+        "status": "running",
+        "task": "Strict JSON and active-pointer audit after current state update",
+        "requested_model": "gpt-6-luna",
+        "requested_reasoning_effort": "max",
+        "serving_model_confirmed": false
+      },
+      {
+        "agent": "/root/quota_p2_evidence_review_2",
+        "status": "running",
+        "task": "Read-only technical review of the three uncommitted quota/ACME/Playwright test diffs and workflow eligibility",
+        "requested_model": "gpt-6-luna",
+        "requested_reasoning_effort": "max",
+        "serving_model_confirmed": false
+      },
+      {
+        "agent": "/root/tracker_refresh_review",
+        "status": "running",
+        "task": "Read-only blueprint scan for decision-independent engineering slices",
+        "requested_model": "gpt-6-luna",
+        "requested_reasoning_effort": "max",
+        "serving_model_confirmed": false
+      }
+    ],
+    "sol": {
+      "agent": "/root/quota_stage_security_review_sol",
+      "status": "completed",
+      "task": "Exact-HEAD archive-stage quota consistency review",
+      "requested_model": "gpt-6.1-sol",
+      "requested_reasoning_effort": "medium",
+      "serving_model_confirmed": false,
+      "reserved_slot_released": true
+    },
+    "platform_limit": "Delegation exposes task/status and requested overrides, but not actual serving-model identity or reasoning effort. Three gpt-6-luna/max subagent configurations were requested; no fifth agent is active."
+  },
+  "documentation_handoff_refresh_2026_12_02T13_59_22_PLUS11": {
+    "snapshot_kind": "active documentation and project-state handoff",
+    "observed_at_utc": "2026-12-02T02:59:22Z",
+    "observed_at_local": "2026-12-02T13:59:22+11:00",
+    "previous_snapshot_ref": "documentation_handoff_refresh_2026_12_02T13_38_59_PLUS11",
+    "source_snapshot_ref": "local_source_worktree_snapshot_2026_12_02T13_59_22_PLUS11",
+    "roster_ref": "session_roster_observation_2026_12_02T02_59_22Z",
+    "github_pr_ci_readback_ref": "github_targeted_readback_2026_12_02T02_52_43Z_to_02_54_15Z",
+    "github_issue_readback_ref": "github_targeted_related_issue_readback_2026_12_02T02_13_18Z_to_02_13_31Z",
+    "github_issue_172_comment_ref": "github_issue_172_latest_comment_readback_2026_12_02T02_52_43Z_to_02_54_15Z",
+    "local_validation_refs": [
+      "local_go_validation_2026_12_02T02_25Z",
+      "local_playwright_validation_2026_12_02T02_48Z"
+    ],
+    "active_tracker_paragraphs_refreshed": 5,
+    "active_handoff_sections_refreshed": [
+      "README.md",
+      "docs/BLUEPRINT.md",
+      "docs/AI_AGENT_START_HERE.md",
+      "UPDATES.md",
+      "docs/ROADMAP.md",
+      "docs/P2_ACCEPTANCE_TRACEABILITY.md",
+      "docs/P2_BACKUP_LAB.md",
+      "docs/P2_RESPONSIVE_SITES_FILES_JOURNEYS.md",
+      "docs/FEATURE_MATRIX.md"
+    ],
+    "p3_status_wording_correction": "P2 is in progress at the component-prototype stage, not an integrated/installable alpha; acceptance remains incomplete. P3 remains NOT PROVEN.",
+    "issue_5_status": "Still open. Local Go test/vet checks pass, but the health-only executable boundary and review remain unresolved.",
+    "approval_gate_status": {
+      "P0": "Issues #1–#4 remain open; ADR/security/support/UX decisions unapproved.",
+      "P1": "Issue #6 and authentication/Files DELETE owner-security choices remain open; #5 remains local-only.",
+      "P2": "Backup traceability row 9 UNMET; #152 design-only; #155 human accessibility/usability acceptance open.",
+      "P3": "Entry NOT PROVEN.",
+      "publication": "PR #171 draft/unmerged; local candidate unpushed; no merge/deploy/release."
+    },
+    "state_recovery_note": "The prior uncommitted expanded state was overwritten during a local JSON update. No complete duplicate was found in the worktrees or searched session/Git recovery sources; the committed baseline was restored and current active state reconstructed. Uncommitted historical snapshot objects beyond the baseline may be unrecoverable.",
+    "no_approval_or_gate_inferred": true
+  },
+  "current_candidate_ci": {
+    "head_sha": "6c9e20e2d68267e2fc634ac296e273af51cbcf89",
+    "tree_sha": "ab813d1f00ca530b0a4a43b7d200ff9195cf6d5f",
+    "parent_sha": "9fc64a7aa3dbeab574d498999a4b21dc1cb2e621",
+    "base_main_sha": "0aad68e81138a0f226e83e401f90bae4d0b6bddc",
+    "pr_state": "open_draft_unmerged",
+    "observed_at_utc": "2026-12-02T02:54:15Z",
+    "observation_window_start_utc": "2026-12-02T02:52:43Z",
+    "observation_window_end_utc": "2026-12-02T02:54:15Z",
+    "observation_source": "Targeted GitHub REST only: PR #171, published integration ref, Actions runs, check-runs, combined status, issue #172 body and latest comment. Not a full reconciliation or current ProjectV2/approval-field audit.",
+    "workflow_runs_total": 16,
+    "workflow_runs_event_scope": "pull_request and push",
+    "workflow_terminal_failure_count": 0,
+    "workflow_status_summary": "16/16 Actions runs succeeded (13 pull_request, 3 push) on published head 6c9e20e.",
+    "check_runs_total": 31,
+    "check_terminal_success": 30,
+    "check_terminal_failure_count": 0,
+    "check_nonterminal_count": 1,
+    "check_status_summary": "30/31 checks completed-success; #134417046900 remains stale in_progress/success with completed_at=2026-11-17T22:27:02Z.",
+    "combined_status": "pending; 0 contexts",
+    "terminal": false,
+    "readback_ref": "github_targeted_readback_2026_12_02T02_52_43Z_to_02_54_15Z"
+  },
+  "current_local_source_update_ref": "local_source_worktree_snapshot_2026_12_02T13_59_22_PLUS11",
+  "snapshot_alias_correction_2026-12-02T02_59_22Z": {
+    "observed_at_utc": "2026-12-02T02:59:22Z",
+    "corrected_aliases": [
+      "current_worktree_changes",
+      "current_candidate_review",
+      "current_follow_up",
+      "latest_exact_head_ci",
+      "latest_live_snapshot",
+      "latest_source_checkpoint",
+      "current_* handoff/source snapshot aliases"
+    ],
+    "source_snapshot_ref": "local_source_worktree_snapshot_2026_12_02T13_59_22_PLUS11",
+    "documentation_snapshot_ref": "documentation_handoff_refresh_2026_12_02T13_59_22_PLUS11",
+    "github_readback_ref": "github_targeted_readback_2026_12_02T02_52_43Z_to_02_54_15Z",
+    "note": "Preserved commit-specific c1/3f/8c CI history under commit-specific keys; generic latest/current aliases now point to current targeted readback or unpushed local source as their names indicate. No project gates or approvals inferred."
+  },
+  "local_playwright_validation_ref": "local_playwright_validation_2026_12_02T02_48Z",
+  "local_source_worktree_snapshot_ref": "local_source_worktree_snapshot_2026_12_02T13_59_22_PLUS11"
 }

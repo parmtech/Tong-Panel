@@ -154,6 +154,21 @@ func (t *TenantRoots) MeasureUsageForTenant(tenantID string, maxEntries, maxDept
 	return root.MeasureUsage(maxEntries, maxDepth)
 }
 
+// MeasureUsageForQuotaReconciliationForTenant scans only the root selected by
+// the server-owned tenant identifier and fails closed if a private root-level
+// write stage is present. It does not clean stages; unresolved filesystem state
+// requires separate reconciliation before quota usage can be refreshed.
+func (t *TenantRoots) MeasureUsageForQuotaReconciliationForTenant(tenantID string, maxEntries, maxDepth int) (int64, error) {
+	if t == nil || tenantID == "" {
+		return 0, ErrTenantDenied
+	}
+	root, ok := t.roots[tenantID]
+	if !ok {
+		return 0, ErrTenantDenied
+	}
+	return root.MeasureUsageForQuotaReconciliation(maxEntries, maxDepth)
+}
+
 // ExtractGzipTarNewForTenant extracts only beneath the pinned root selected by
 // tenantID. The ID must come from an authenticated and authorized principal.
 func (t *TenantRoots) ExtractGzipTarNewForTenant(tenantID, relative string, archive []byte, limits ArchiveLimits) error {

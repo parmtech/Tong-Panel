@@ -175,6 +175,51 @@ func TestStagedFilesRefuseSymlinkDestination(t *testing.T) {
 	assertNoStagedFiles(t, dir)
 }
 
+func TestStagedFilesRejectSymlinkParent(t *testing.T) {
+	dir := t.TempDir()
+	targetDir := filepath.Join(dir, "real-parent")
+	if err := os.Mkdir(targetDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	symlinkParent := filepath.Join(dir, "linked-parent")
+	if err := os.Symlink(targetDir, symlinkParent); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("creating directory symlinks is unavailable on this Windows host: %v", err)
+		}
+		t.Fatalf("create parent symlink: %v", err)
+	}
+
+	newKey := bytes.Repeat([]byte{0x75}, 32)
+	for _, tc := range []struct {
+		name string
+		run  func(string, io.Reader) error
+	}{
+		{"encrypt", func(path string, src io.Reader) error {
+			return EncryptFile(path, src, "tenant-a", testWrappingKey, Options{})
+		}},
+		{"decrypt", func(path string, src io.Reader) error {
+			return DecryptFile(path, src, "tenant-a", testWrappingKey, Options{})
+		}},
+		{"rotate", func(path string, src io.Reader) error {
+			return RotateWrappingKeyFile(path, src, "tenant-a", testWrappingKey, newKey, Options{})
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := &observedFileInput{}
+			if err := tc.run(filepath.Join(symlinkParent, "output.backup"), src); err == nil {
+				t.Fatal("file operation accepted a symlink parent directory")
+			}
+			if src.reads != 0 {
+				t.Fatalf("input reads = %d, want 0", src.reads)
+			}
+			if _, err := os.Lstat(filepath.Join(targetDir, "output.backup")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("destination exists after rejection: %v", err)
+			}
+			assertNoStagedFiles(t, targetDir)
+		})
+	}
+}
+
 func TestStagedFilesCleanTemporaryOutputOnSourceFailure(t *testing.T) {
 	dir := t.TempDir()
 	wantErr := errors.New("injected source read failure")
@@ -238,6 +283,70 @@ func TestStagedFileRejectsDirectoryDestination(t *testing.T) {
 	if err := EncryptFile(dir, bytes.NewReader(nil), "tenant-a", testWrappingKey, Options{}); err == nil {
 		t.Fatal("EncryptFile() accepted a directory destination")
 	}
+}
+
+func TestFileAPIsRejectInvalidOutputBeforeInput(t *testing.T) {
+	dir := t.TempDir()
+	workDir := filepath.Join(dir, "work")
+	if err := os.Mkdir(workDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(workDir, "reports", "subdir"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	previousDir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(workDir); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chdir(previousDir); err != nil {
+			t.Error(err)
+		}
+	})
+	for name, write := range map[string]func(string, io.Reader) error{
+		"encrypt": func(path string, src io.Reader) error {
+			return EncryptFile(path, src, "tenant-a", testWrappingKey, Options{})
+		},
+		"decrypt": func(path string, src io.Reader) error {
+			return DecryptFile(path, src, "tenant-a", testWrappingKey, Options{})
+		},
+		"rotate": func(path string, src io.Reader) error {
+			return RotateWrappingKeyFile(path, src, "tenant-a", testWrappingKey, testWrappingKey, Options{})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, path := range []string{"", ".", "..", "reports/subdir/..", string(filepath.Separator), "dest/.", "dest/", "bad\x00name", "bad\x00dir/backup"} {
+				src := &observedFileInput{}
+				if err := write(path, src); !errors.Is(err, ErrInvalidBackup) {
+					t.Errorf("path %q: error = %v, want ErrInvalidBackup", path, err)
+				}
+				if src.reads != 0 {
+					t.Errorf("path %q: input reads = %d, want 0", path, src.reads)
+				}
+			}
+			// A parent-directory component is valid when followed by a file name.
+			src := &observedFileInput{}
+			if err := write("../backup.tpbk", src); err == nil {
+				t.Error("valid relative output unexpectedly succeeded with failing input")
+			}
+			if src.reads == 0 {
+				t.Error("valid relative output did not reach input")
+			}
+		})
+	}
+	if _, err := os.Lstat("dest"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("directory-only output created a destination: %v", err)
+	}
+}
+
+type observedFileInput struct{ reads int }
+
+func (r *observedFileInput) Read([]byte) (int, error) {
+	r.reads++
+	return 0, errors.New("unexpected backup input read")
 }
 
 func assertNoStagedFiles(t *testing.T, dir string) {

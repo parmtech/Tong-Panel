@@ -93,3 +93,57 @@ func TestDatabasePagesBoundedAndCurrentAuthority(t *testing.T) {
 		t.Fatalf("removed membership: %v", err)
 	}
 }
+
+func TestDatabasePageScopesRecordsToSiblingSite(t *testing.T) {
+	ctx := context.Background()
+	catalog := openCatalog(t, filepath.Join(t.TempDir(), "catalog.db"))
+	if _, err := catalog.db.Exec(`INSERT INTO identities(id,username) VALUES('user-a','alice');
+		INSERT INTO memberships(tenant_id,identity_id,role) VALUES('tenant-a','user-a','owner')`); err != nil {
+		t.Fatal(err)
+	}
+
+	const sharedID = "db-00"
+	siblings := []struct{ siteID, secondID string }{
+		{"site-a", "db-01"},
+		{"site-b", "db-02"},
+	}
+	for _, sibling := range siblings {
+		createTestSite(t, catalog, "tenant-a", sibling.siteID)
+		for _, id := range []string{sharedID, sibling.secondID} {
+			spec := SiteDatabaseSpec{TenantID: "tenant-a", SiteID: sibling.siteID, DatabaseID: id}
+			if err := catalog.CreateDatabase(ctx, spec); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	for _, sibling := range siblings {
+		t.Run(sibling.siteID, func(t *testing.T) {
+			pages := []struct{ id, next string }{
+				{sharedID, sharedID},
+				{sibling.secondID, ""},
+			}
+			after := ""
+			for _, want := range pages {
+				page, next, err := catalog.ListDatabasePageFor(ctx, "tenant-a", sibling.siteID, "user-a", after, 1, nil)
+				if err != nil {
+					t.Fatalf("page after %q: %v", after, err)
+				}
+				if len(page) != 1 {
+					t.Fatalf("page after %q returned %d records, want 1", after, len(page))
+				}
+				record := page[0]
+				spec := SiteDatabaseSpec{TenantID: "tenant-a", SiteID: sibling.siteID, DatabaseID: want.id}
+				name, username := siteDatabaseNames(spec)
+				if record.TenantID != spec.TenantID || record.SiteID != spec.SiteID || record.DatabaseID != spec.DatabaseID ||
+					record.DatabaseName != name || record.Username != username {
+					t.Fatalf("page after %q returned %+v, want %+v with database name %q and username %q", after, record, spec, name, username)
+				}
+				if next != want.next {
+					t.Fatalf("page after %q returned cursor %q, want %q", after, next, want.next)
+				}
+				after = next
+			}
+		})
+	}
+}

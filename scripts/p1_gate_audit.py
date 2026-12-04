@@ -46,7 +46,7 @@ def audit(repo_root: Path, manifest: Path) -> dict[str, object]:
         raise InvalidGateManifest("manifest exceeds size limit")
     try:
         data = json.loads(target.read_text(encoding="utf-8"), object_pairs_hook=unique_object)
-    except (OSError, UnicodeError, json.JSONDecodeError, InvalidGateManifest) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         raise InvalidGateManifest("invalid or unreadable gate manifest") from exc
     if not isinstance(data, dict) or set(data) != {"schema", "release_candidate", "gates"}:
         raise InvalidGateManifest("unexpected top-level manifest fields")

@@ -21,23 +21,8 @@ func (c *Catalog) AddAliasDomainFor(ctx context.Context, tenant, siteID, rawDoma
 		return DomainClaim{}, err
 	}
 	err = c.withAuthorizedSiteWrite(ctx, tenant, requester, proof, func(conn *sql.Conn) error {
-		var exists bool
-		if err := conn.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sites WHERE tenant_id=? AND site_id=?)", tenant, siteID).Scan(&exists); err != nil {
+		if err := insertAliasDomain(ctx, conn, tenant, siteID, domain); err != nil {
 			return err
-		}
-		if !exists {
-			return ErrSiteNotFound
-		}
-		result, err := conn.ExecContext(ctx, "INSERT INTO site_domains(domain,tenant_id,site_id,kind,ownership_state) VALUES(?,?,?,'alias','pending') ON CONFLICT(domain) DO NOTHING", domain, tenant, siteID)
-		if err != nil {
-			return fmt.Errorf("insert alias: %w", err)
-		}
-		n, err := result.RowsAffected()
-		if err != nil {
-			return err
-		}
-		if n != 1 {
-			return ErrDomainClaimed
 		}
 		return auditSiteMutation(ctx, conn, tenant, requester, siteID+"/"+domain, "site.alias_added")
 	})

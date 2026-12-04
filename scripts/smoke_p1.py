@@ -5,7 +5,6 @@ Run: python3 scripts/smoke_p1.py /path/to/built/tongd
 Requires Python 3 stdlib only. Does not install services or modify the host.
 """
 import json
-import os
 from pathlib import Path
 import socket
 import sqlite3
@@ -14,10 +13,21 @@ import sys
 import tempfile
 import time
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+
+if __name__ == "__main__" and (sys.flags.isolated or getattr(sys.flags, "safe_path", False)):
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from smoke_environment import child_environment, require
 
 BASE = "http://127.0.0.1:8090"
 TOKEN = "p1-smoke-only-not-a-production-secret-0123456789"
+class RejectRedirects(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+HTTP = build_opener(ProxyHandler({}), RejectRedirects())
 
 
 def request(method, path, token=None, data=None, idem=None):
@@ -30,7 +40,7 @@ def request(method, path, token=None, data=None, idem=None):
         headers["Idempotency-Key"] = idem
     req = Request(BASE + path, data=data, headers=headers, method=method)
     try:
-        with urlopen(req, timeout=3) as response:
+        with HTTP.open(req, timeout=3) as response:
             status, raw, hdrs = response.status, response.read(65536), response.headers
     except HTTPError as exc:
         status, raw, hdrs = exc.code, exc.read(65536), exc.headers
@@ -83,31 +93,34 @@ def main(executable):
             raise SystemExit("port 8090 already occupied: refusing to test over another daemon")
 
     with tempfile.TemporaryDirectory(prefix="tong-p1-smoke-") as folder:
-        base_env = dict(os.environ)
-        base_env.pop("TONG_DEV_TOKEN", None)
-        base_env.pop("TONG_DEV_SQLITE_DB", None)
-        base_env.pop("TONG_DEV_RUN_NOOP_WORKER", None)
-        base_env.pop("TONG_DEV_LISTEN_ADDR", None)
-        base_env["TONG_DATA_DIR"] = folder
+        base_env = child_environment(TONG_DATA_DIR=folder)
 
         def check_anonymous():
             status, body, hdrs = request("GET", "/healthz")
             assert_response(status, 200, "anonymous health")
-            assert body.get("status") == "ok"
-            assert hdrs.get("X-Content-Type-Options") == "nosniff"
+            require(isinstance(body, dict) and body.get("status") == "ok",
+                    "health response did not report ok")
+            require(hdrs.get("X-Content-Type-Options") == "nosniff",
+                    "health response omitted the nosniff header")
             status, body, _ = request("GET", "/api/v1/version")
             assert_response(status, 200, "version")
-            assert body.get("stage") == "experimental-core"
+            require(isinstance(body, dict) and body.get("stage") == "experimental-core",
+                    "version response did not identify the experimental core")
             status, _, hdrs = request("GET", "/")
             assert_response(status, 200, "embedded static UI")
-            assert "frame-ancestors 'none'" in hdrs.get("Content-Security-Policy", "")
+            require("frame-ancestors 'none'" in hdrs.get("Content-Security-Policy", ""),
+                    "embedded UI omitted the framing restriction")
             status, js, headers = request("GET", "/ui/panel-status.mjs")
             assert_response(status, 200, "embedded panel status module")
-            assert "javascript" in headers.get("Content-Type", "")
-            assert isinstance(js, str) and "loadPanelStatus" in js
+            require("javascript" in headers.get("Content-Type", ""),
+                    "panel status module has an unexpected content type")
+            require(isinstance(js, str) and "loadPanelStatus" in js,
+                    "panel status module omitted its loader")
             status, body, _ = request("GET", "/api/v1/me")
             assert_response(status, 503, "unconfigured developer auth must deny")
-            assert body["error"]["code"] == "auth_unconfigured"
+            error = body.get("error") if isinstance(body, dict) else None
+            require(isinstance(error, dict) and error.get("code") == "auth_unconfigured",
+                    "unconfigured daemon returned an unexpected authentication error")
 
         run_daemon(executable, base_env, check_anonymous)
         print("PASS: no-credential daemon startup, UI, version, deny-by-default")
@@ -119,21 +132,25 @@ def main(executable):
             assert_response(status, 401, "missing bearer")
             status, user, _ = request("GET", "/api/v1/me", TOKEN)
             assert_response(status, 200, "valid developer token")
-            assert user.get("UserID") == "local-dev"
+            require(isinstance(user, dict) and user.get("UserID") == "local-dev",
+                    "developer token resolved to an unexpected identity")
             unsafe = b'{"kind":"system.exec"}'
             status, _, _ = request("POST", "/api/v1/jobs", TOKEN, unsafe, "smoke-unsafe-01")
             assert_response(status, 400, "unsupported OS command denied")
             safe = b'{"kind":"validation.noop"}'
             status, job, _ = request("POST", "/api/v1/jobs", TOKEN, safe, "smoke-noop-0001")
             assert_response(status, 202, "no-op queued")
-            job_id = job.get("id")
-            assert isinstance(job_id, str) and len(job_id) == 32
+            job_id = job.get("id") if isinstance(job, dict) else None
+            require(isinstance(job_id, str) and len(job_id) == 32,
+                    "journal enqueue returned an invalid job ID")
             status, repeat, _ = request("POST", "/api/v1/jobs", TOKEN, safe, "smoke-noop-0001")
             assert_response(status, 202, "idempotent retry")
-            assert repeat.get("id") == job_id
+            require(isinstance(repeat, dict) and repeat.get("id") == job_id,
+                    "idempotent journal retry returned a different job")
             status, fetched, _ = request("GET", "/api/v1/jobs/" + job_id, TOKEN)
             assert_response(status, 200, "read own queued job")
-            assert fetched.get("state") == "queued"
+            require(isinstance(fetched, dict) and fetched.get("state") == "queued",
+                    "journal job did not remain queued")
             status, _, _ = request("DELETE", "/api/v1/jobs/" + job_id, TOKEN)
             assert_response(status, 501, "legacy journal cancellation safely disabled")
 
@@ -147,8 +164,9 @@ def main(executable):
             # The daemon performs schema migrations, NEVER seeds default owners.
             with sqlite3.connect(database, timeout=5) as con:
                 version = con.execute("PRAGMA user_version").fetchone()[0]
-                assert version == 14, f"wrong migration version: {version}"
-                assert con.execute("SELECT count(*) FROM identities").fetchone()[0] == 0
+                require(version == 14, "SQLite migration version did not match the smoke fixture")
+                require(con.execute("SELECT count(*) FROM identities").fetchone()[0] == 0,
+                        "new SQLite database contained an identity before setup")
                 status, _, _ = request("GET", "/api/v1/me", TOKEN)
                 assert_response(status, 401, "token with no DB membership must be denied")
                 con.executescript("""
@@ -162,17 +180,20 @@ def main(executable):
             status, job, _ = request("POST", "/api/v1/jobs", TOKEN,
                                      b'{"kind":"validation.noop"}', "smoke-sql-noop-01")
             assert_response(status, 202, "transactional SQL no-op enqueue")
-            job_id = job.get("id")
-            assert isinstance(job_id, str) and len(job_id) == 32
+            job_id = job.get("id") if isinstance(job, dict) else None
+            require(isinstance(job_id, str) and len(job_id) == 32,
+                    "SQLite enqueue returned an invalid job ID")
             status, deleted, _ = request("DELETE", "/api/v1/jobs/" + job_id, TOKEN)
             assert_response(status, 200, "audited queued job cancellation")
-            assert deleted.get("state") == "cancelled"
+            require(isinstance(deleted, dict) and deleted.get("state") == "cancelled",
+                    "SQLite job cancellation returned an unexpected state")
             with sqlite3.connect(database, timeout=5) as con:
                 actor = con.execute(
                     "SELECT actor_kind,actor_identity_id FROM audit_events "
                     "WHERE subject_id=? AND action='job.cancelled'", (job_id,)
                 ).fetchall()
-                assert actor == [("user", "local-dev")], f"untrusted cancellation audit: {actor}"
+                require(actor == [("user", "local-dev")],
+                        "cancellation audit did not identify the expected actor")
                 con.execute("UPDATE identities SET disabled=1 WHERE id='local-dev'")
                 con.commit()
             status, _, _ = request("GET", "/api/v1/jobs/" + job_id, TOKEN)

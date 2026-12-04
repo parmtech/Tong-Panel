@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -158,6 +159,38 @@ func TestRejectMissingExtraModifiedPayloadsAndMetadata(t *testing.T) {
 	}
 }
 
+func TestArtifactCountLimitIsInclusiveAndOverLimitIsRejected(t *testing.T) {
+	const exactArtifactLimit = 16
+	if maxArtifactCount != exactArtifactLimit {
+		t.Fatalf("maxArtifactCount = %d, want %d", maxArtifactCount, exactArtifactLimit)
+	}
+	f := newFixture(t)
+	f.manifest.Artifacts = make([]Artifact, 0, exactArtifactLimit)
+	f.payloads = make(map[string][]byte, exactArtifactLimit+1)
+	addArtifact := func(index int) {
+		name := fmt.Sprintf("artifact-%02d.deb", index)
+		payload := []byte(name)
+		digest := sha256.Sum256(payload)
+		f.manifest.Artifacts = append(f.manifest.Artifacts, Artifact{
+			Name: name, Bytes: int64(len(payload)), SHA256: hex.EncodeToString(digest[:]),
+		})
+		f.payloads[name] = payload
+	}
+	for index := 0; index < exactArtifactLimit; index++ {
+		addArtifact(index)
+	}
+	f.sign(t)
+	if err := Verify(f.expected, f.signed, f.payloads); err != nil {
+		t.Fatalf("valid inventory with %d artifacts was rejected: %v", exactArtifactLimit, err)
+	}
+
+	addArtifact(exactArtifactLimit)
+	f.sign(t)
+	if err := Verify(f.expected, f.signed, f.payloads); !errors.Is(err, ErrRejected) {
+		t.Fatalf("inventory with %d artifacts returned %v, want ErrRejected", exactArtifactLimit+1, err)
+	}
+}
+
 func TestRejectAmbiguousEvenWhenSignedJSON(t *testing.T) {
 	for _, raw := range []string{
 		`{"schema":1,"schema":1}`,
@@ -174,6 +207,20 @@ func TestRejectAmbiguousEvenWhenSignedJSON(t *testing.T) {
 			requireReject(t, f)
 		})
 	}
+}
+
+func TestRejectDuplicateNestedArtifactFieldEvenWhenSigned(t *testing.T) {
+	f := newFixture(t)
+	if err := Verify(f.expected, f.signed, f.payloads); err != nil {
+		t.Fatalf("canonical fixture should be accepted as a positive control: %v", err)
+	}
+	raw := bytes.Replace(f.signed.Manifest, []byte(`"name":`), []byte(`"name":"shadow","name":`), 1)
+	if bytes.Equal(raw, f.signed.Manifest) {
+		t.Fatal("failed to inject duplicate artifact name field")
+	}
+	f.signed.Manifest = raw
+	f.signed.Signature = ed25519.Sign(f.private, append([]byte(domainTag), raw...))
+	requireReject(t, f)
 }
 
 func TestRejectManifestBoundsAndIndependentPinErrors(t *testing.T) {

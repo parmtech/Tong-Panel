@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"unicode/utf8"
 )
 
 var (
@@ -84,11 +85,11 @@ func RecordReview(plan Plan, principalID, policyRevision string) (Review, error)
 	if err := validatePlan(plan); err != nil {
 		return Review{}, err
 	}
-	if strings.TrimSpace(principalID) == "" {
-		return Review{}, fmt.Errorf("%w: principal is required", ErrInvalidPlan)
+	if !validScopeText(principalID) {
+		return Review{}, fmt.Errorf("%w: principal must be nonblank UTF-8 text", ErrInvalidPlan)
 	}
-	if strings.TrimSpace(policyRevision) == "" {
-		return Review{}, fmt.Errorf("%w: policy revision is required", ErrInvalidPlan)
+	if !validScopeText(policyRevision) {
+		return Review{}, fmt.Errorf("%w: policy revision must be nonblank UTF-8 text", ErrInvalidPlan)
 	}
 	canonical := canonicalPlan(plan)
 	planHash, err := digest(canonical)
@@ -133,10 +134,10 @@ func Revalidate(plan Plan, review Review, current ExecutionContext) error {
 		return ErrPlanChanged
 	}
 	if current.TenantID != review.TenantID || current.DestinationID != review.DestinationID ||
-		current.PrincipalID != review.PrincipalID {
+		!validScopeText(review.PrincipalID) || current.PrincipalID != review.PrincipalID {
 		return ErrAuthorityChanged
 	}
-	if current.PolicyRevision != review.PolicyRevision ||
+	if !validScopeText(review.PolicyRevision) || current.PolicyRevision != review.PolicyRevision ||
 		current.Authorization.PolicyRevision != review.PolicyRevision {
 		return ErrPolicyChanged
 	}
@@ -156,6 +157,10 @@ func Revalidate(plan Plan, review Review, current ExecutionContext) error {
 }
 
 func validatePlan(plan Plan) error {
+	// JSON encoding replaces malformed UTF-8, so distinct inputs could otherwise hash identically.
+	if !validUTF8(plan.ID, plan.TenantID, plan.SourceSHA256, plan.ParserVersion, plan.DestinationID, plan.InventoryRevision) {
+		return fmt.Errorf("%w: plan fields must be valid UTF-8", ErrInvalidPlan)
+	}
 	if strings.TrimSpace(plan.ID) == "" || strings.TrimSpace(plan.TenantID) == "" ||
 		strings.TrimSpace(plan.ParserVersion) == "" || strings.TrimSpace(plan.DestinationID) == "" ||
 		strings.TrimSpace(plan.InventoryRevision) == "" {
@@ -172,6 +177,9 @@ func validatePlan(plan Plan) error {
 	graph := make(map[string][]string, len(plan.Actions))
 	indegree := make(map[string]int, len(plan.Actions))
 	for _, action := range plan.Actions {
+		if !validUTF8(action.Ref, action.Kind, action.ObjectRef, action.ExpectedRevision) || !validUTF8(action.DependsOn...) {
+			return fmt.Errorf("%w: action fields and dependency references must be valid UTF-8", ErrInvalidPlan)
+		}
 		if strings.TrimSpace(action.Ref) == "" || strings.TrimSpace(action.Kind) == "" ||
 			strings.TrimSpace(action.ObjectRef) == "" {
 			return fmt.Errorf("%w: each action needs a ref, kind, and opaque object ref", ErrInvalidPlan)
@@ -221,6 +229,19 @@ func validatePlan(plan Plan) error {
 		return fmt.Errorf("%w: action dependencies contain a cycle", ErrInvalidPlan)
 	}
 	return nil
+}
+
+func validScopeText(value string) bool {
+	return utf8.ValidString(value) && strings.TrimSpace(value) != ""
+}
+
+func validUTF8(fields ...string) bool {
+	for _, field := range fields {
+		if !utf8.ValidString(field) {
+			return false
+		}
+	}
+	return true
 }
 
 // canonicalPlan sorts a copy so input slice order does not imply execution

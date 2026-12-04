@@ -1,10 +1,19 @@
 import importlib.util
 import sys
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from dataclasses import FrozenInstanceError, dataclass, replace
 from pathlib import Path
+from threading import Event
+from types import SimpleNamespace
+from unittest.mock import patch
 
-from model import RunToBackupHandoffModel, ScheduledBackupHandoffDenied
+from model import (
+    RunToBackupHandoffModel,
+    ScheduledBackupBinding,
+    ScheduledBackupHandoffDenied,
+)
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
@@ -44,6 +53,25 @@ class FakeClock:
 
 def make_identity(tenant_id, backup_id, generation, content):
     return retry_contract.identity_for_content(tenant_id, backup_id, generation, content)
+
+
+def bounded_binding_lock(handoff, contended=None):
+    lock = getattr(handoff, "_bindings_lock", None)
+    if lock is None:
+        return nullcontext()
+
+    class BoundedLock:
+        def __enter__(self):
+            if not lock.acquire(blocking=False):
+                if contended is not None:
+                    contended.set()
+                if not lock.acquire(timeout=5):
+                    raise AssertionError("timed out waiting for the binding lock")
+
+        def __exit__(self, *exc):
+            lock.release()
+
+    return patch.object(handoff, "_bindings_lock", BoundedLock())
 
 
 class ScheduledBackupHandoffTests(unittest.TestCase):
@@ -108,6 +136,76 @@ class ScheduledBackupHandoffTests(unittest.TestCase):
         self.assertIs(replay, first)
         self.assertIs(replay.identity, self.identity)
         self.assertEqual(self.handoff.bindings, (first,))
+
+    def assert_concurrent_binding(self, second_identity, second_size, *, expect_denial):
+        first_constructing = Event()
+        second_arrived = Event()
+
+        def construct(**fields):
+            # An unlocked contender reaches construction. A serialized one
+            # signals at lock contention before it can inspect the binding.
+            if first_constructing.is_set():
+                second_arrived.set()
+            else:
+                first_constructing.set()
+                self.assertTrue(second_arrived.wait(5), "second binding did not arrive")
+            return ScheduledBackupBinding(**fields)
+
+        with (
+            bounded_binding_lock(self.handoff, second_arrived),
+            patch("model.ScheduledBackupBinding", new=construct),
+            ThreadPoolExecutor(max_workers=2) as workers,
+        ):
+            first = workers.submit(self.bind)
+            self.assertTrue(first_constructing.wait(5), "first binding did not start")
+            second = workers.submit(self.bind, identity=second_identity, size=second_size)
+            winner = first.result(timeout=5)
+            if expect_denial:
+                with self.assertRaises(ScheduledBackupHandoffDenied) as denied:
+                    second.result(timeout=5)
+                self.assertEqual(str(denied.exception), "scheduled backup handoff denied")
+            else:
+                self.assertIs(second.result(timeout=5), winner)
+
+        self.assertEqual(self.schedule_runs.runs, (winner.run,))
+        self.assertIs(winner.identity, self.identity)
+        self.assertEqual(winner.expected_size_bytes, len(self.content))
+        stored = self.handoff.bindings
+        self.assertEqual(len(stored), 1)
+        self.assertIs(stored[0], winner)
+        self.assertIs(self.bind(), winner)
+
+    def test_concurrent_exact_replay_returns_the_same_binding(self):
+        self.assert_concurrent_binding(self.identity, len(self.content), expect_denial=False)
+
+    def test_concurrent_changed_backup_id_is_denied(self):
+        other = make_identity("tenant-a", "backup-other", 1, self.content)
+        self.assert_concurrent_binding(other, len(self.content), expect_denial=True)
+
+    def test_concurrent_changed_declared_size_is_denied(self):
+        self.assert_concurrent_binding(self.identity, len(self.content) + 1, expect_denial=True)
+
+    def test_configured_identity_can_read_bindings_during_replay(self):
+        snapshots = []
+
+        @dataclass(frozen=True)
+        class ReadingIdentity(retry_contract.Identity):
+            def __eq__(self, other):
+                snapshots.append(handoff.bindings)
+                return super().__eq__(other)
+
+        handoff = RunToBackupHandoffModel(self.schedule_runs, ReadingIdentity)
+        identity = ReadingIdentity(**vars(self.identity))
+        occurrence = (self.registration.schedule_ref, "occurrence-1")
+        first = handoff.bind(*occurrence, identity, len(self.content))
+        with bounded_binding_lock(handoff):
+            replay = handoff.bind(*occurrence, replace(identity), len(self.content))
+
+        self.assertIs(replay, first)
+        self.assertTrue(snapshots)
+        for snapshot in snapshots:
+            self.assertEqual(len(snapshot), 1)
+            self.assertIs(snapshot[0], first)
 
     def test_same_occurrence_token_in_two_registered_scopes_has_two_bindings(self):
         registration_b = self.schedule_runs.register_schedule(
@@ -183,6 +281,82 @@ class ScheduledBackupHandoffTests(unittest.TestCase):
         self.assertEqual(self.schedule_runs.runs, before_runs)
         self.assertIs(self.handoff.bindings[0], first)
         self.assertIs(self.schedule_runs.runs[0], first.run)
+
+    def test_mismatched_delivered_run_fields_are_denied_without_binding(self):
+        valid_run = {
+            "run_id": "run-1",
+            "tenant_id": "tenant-a",
+            "schedule_id": "nightly",
+            "occurrence_token": "occurrence-1",
+            "revision": "revision-1",
+        }
+        for field, replacement in (
+            ("tenant_id", "tenant-b"),
+            ("schedule_id", "other-schedule"),
+            ("occurrence_token", "other-occurrence"),
+            ("revision", "revision-2"),
+        ):
+            with self.subTest(field=field):
+                run_fields = {**valid_run, field: replacement}
+                with patch.object(
+                    self.schedule_runs,
+                    "deliver",
+                    return_value=SimpleNamespace(**run_fields),
+                ):
+                    with self.assertRaises(ScheduledBackupHandoffDenied) as denied:
+                        self.bind()
+                self.assertEqual(str(denied.exception), "scheduled backup handoff denied")
+                self.assertEqual(self.handoff.bindings, ())
+
+        with patch.object(
+            self.schedule_runs,
+            "deliver",
+            return_value=SimpleNamespace(**valid_run),
+        ):
+            with self.assertRaises(ScheduledBackupHandoffDenied):
+                self.bind(snapshot_revision="revision-2")
+        self.assertEqual(self.handoff.bindings, ())
+
+    def test_malformed_delivered_run_fields_are_denied_without_binding(self):
+        valid_run = {
+            "run_id": "run-1",
+            "tenant_id": "tenant-a",
+            "schedule_id": "nightly",
+            "occurrence_token": "occurrence-1",
+            "revision": "revision-1",
+        }
+        for field, malformed in (
+            ("run_id", None),
+            ("tenant_id", None),
+            ("schedule_id", 1),
+            ("occurrence_token", []),
+            ("revision", ""),
+        ):
+            with self.subTest(field=field):
+                run_fields = {**valid_run, field: malformed}
+                with patch.object(
+                    self.schedule_runs,
+                    "deliver",
+                    return_value=SimpleNamespace(**run_fields),
+                ):
+                    with self.assertRaises(ScheduledBackupHandoffDenied):
+                        self.bind()
+                self.assertEqual(self.handoff.bindings, ())
+
+        missing_run_id = {key: value for key, value in valid_run.items() if key != "run_id"}
+        with patch.object(
+            self.schedule_runs,
+            "deliver",
+            return_value=SimpleNamespace(**missing_run_id),
+        ):
+            with self.assertRaises(ScheduledBackupHandoffDenied):
+                self.bind()
+        self.assertEqual(self.handoff.bindings, ())
+
+        with patch.object(self.schedule_runs, "deliver", return_value=object()):
+            with self.assertRaises(ScheduledBackupHandoffDenied):
+                self.bind()
+        self.assertEqual(self.handoff.bindings, ())
 
     def test_foreign_malformed_and_tenant_mismatched_inputs_are_atomic(self):
         before_bindings = self.handoff.bindings

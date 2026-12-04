@@ -127,11 +127,13 @@ func distribution(raw string) (string, string) {
 		}
 		seen[key] = true
 		value = strings.TrimSpace(value)
-		if strings.HasPrefix(value, "\"") || strings.HasPrefix(value, "'") {
-			if len(value) < 2 || value[len(value)-1] != value[0] {
+		if quoteAt := strings.IndexAny(value, "\"'"); quoteAt >= 0 {
+			// As in preflight.ParseOSRelease, one matching pair must enclose the whole value.
+			inside, trailing, closed := strings.Cut(value[quoteAt+1:], string(value[quoteAt]))
+			if quoteAt != 0 || !closed || trailing != "" {
 				return "unknown", "unknown"
 			}
-			value = value[1 : len(value)-1]
+			value = inside
 		}
 		if key == "ID" {
 			id = strings.ToLower(value)

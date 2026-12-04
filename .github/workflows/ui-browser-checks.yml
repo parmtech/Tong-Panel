@@ -2,10 +2,10 @@ name: Jobs browser checks
 on:
   workflow_dispatch:
   pull_request:
-    paths: ['cmd/tongd/**', 'internal/api/**', 'internal/auth/**', 'internal/jobs/**', 'internal/database/**', 'web/**', 'tools/ui-browser/**', '.github/workflows/ui-browser-checks.yml']
+    paths: ['cmd/tongd/**', 'internal/api/**', 'internal/auth/**', 'internal/jobs/**', 'internal/database/**', 'internal/files/**', 'internal/sites/**', 'web/**', 'tools/ui-browser/**', '.github/workflows/ui-browser-checks.yml']
   push:
     branches: [main]
-    paths: ['cmd/tongd/**', 'internal/api/**', 'internal/auth/**', 'internal/jobs/**', 'internal/database/**', 'web/**', 'tools/ui-browser/**', '.github/workflows/ui-browser-checks.yml']
+    paths: ['cmd/tongd/**', 'internal/api/**', 'internal/auth/**', 'internal/jobs/**', 'internal/database/**', 'internal/files/**', 'internal/sites/**', 'web/**', 'tools/ui-browser/**', '.github/workflows/ui-browser-checks.yml']
 permissions:
   contents: read
 jobs:

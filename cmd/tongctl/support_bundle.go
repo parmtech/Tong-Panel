@@ -42,14 +42,22 @@ func runSupportBundle(args []string, output io.Writer, collect func() (preflight
 		DiskKnown: snapshot.DiskKnown, DiskAvailableBytes: snapshot.DiskAvailableBytes,
 		PortsKnown: snapshot.PortsKnown, TCP80Listening: snapshot.TCPListening[80], TCP443Listening: snapshot.TCPListening[443],
 	})
-	encoded, err := json.Marshal(bundle)
-	if err != nil {
-		return errSupportBundleOutput
-	}
-	encoded = append(encoded, '\n')
-	n, err := output.Write(encoded)
-	if err != nil || n != len(encoded) {
+	if err := writeDiagnosticJSON(output, bundle); err != nil {
 		return errSupportBundleOutput
 	}
 	return nil
+}
+
+// writeDiagnosticJSON succeeds only after the entire newline-terminated report is written.
+func writeDiagnosticJSON(output io.Writer, report any) error {
+	encoded, err := json.Marshal(report)
+	if err != nil {
+		return err
+	}
+	encoded = append(encoded, '\n')
+	n, err := output.Write(encoded)
+	if err == nil && n != len(encoded) {
+		return io.ErrShortWrite
+	}
+	return err
 }

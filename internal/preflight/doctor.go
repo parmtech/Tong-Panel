@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"runtime"
 	"strconv"
@@ -33,11 +34,21 @@ func ParseOSRelease(raw string) (string, string, error) {
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		a, b, ok := strings.Cut(line, "=")
-		if !ok {
+		key, value, ok := strings.Cut(line, "=")
+		key = strings.TrimSpace(key)
+		if !ok || (key != "ID" && key != "VERSION_ID") {
 			continue
 		}
-		fields[strings.TrimSpace(a)] = strings.Trim(strings.TrimSpace(b), "\"'")
+		value = strings.TrimSpace(value)
+		if quoteAt := strings.IndexAny(value, "\"'"); quoteAt >= 0 {
+			// A quoted identity must fill the value, with one matching outer pair.
+			inside, trailing, closed := strings.Cut(value[quoteAt+1:], string(value[quoteAt]))
+			if quoteAt != 0 || !closed || trailing != "" {
+				return "", "", errors.New("invalid quoting in ID/VERSION_ID")
+			}
+			value = inside
+		}
+		fields[key] = value
 	}
 	if err := sc.Err(); err != nil {
 		return "", "", err
@@ -68,13 +79,12 @@ func ParseMemAvailableKB(raw string) (uint64, error) {
 // ParseListeningTCP reads kernel /proc/net/tcp{,6} snapshots. It does not
 // probe or bind host ports. A failed read is a warning, not an empty port list.
 func ParseListeningTCP(raw string) (map[uint16]bool, error) {
-	listening := make(map[uint16]bool)
-	lines := strings.Split(strings.TrimSpace(raw), "\n")
-	header := strings.Fields(lines[0])
-	// Linux names this column rem_address in tcp and remote_address in tcp6.
-	if len(header) < 4 || header[0] != "sl" || header[1] != "local_address" || (header[2] != "rem_address" && header[2] != "remote_address") || header[3] != "st" {
-		return nil, errors.New("invalid proc tcp header")
-	}
+	return parseListeningTCP(strings.NewReader(raw))
+}
+
+func parseListeningTCP(source io.Reader) (map[uint16]bool, error) {
+	reader := bufio.NewReader(source)
+	var listening map[uint16]bool
 	hexOnly := func(s string) bool {
 		for _, digit := range s {
 			if !strings.ContainsRune("0123456789abcdefABCDEF", digit) {
@@ -83,9 +93,25 @@ func ParseListeningTCP(raw string) (map[uint16]bool, error) {
 		}
 		return true
 	}
-	for _, line := range lines[1:] {
+	// ReadString can return the final unterminated record together with EOF.
+	var readErr error
+	for readErr == nil {
+		var line string
+		line, readErr = reader.ReadString('\n')
+		if readErr != nil && readErr != io.EOF {
+			return nil, readErr
+		}
 		parts := strings.Fields(line)
 		if len(parts) == 0 {
+			continue
+		}
+		if listening == nil {
+			// Linux names this header column rem_address in tcp and remote_address in tcp6.
+			if len(parts) < 4 || parts[0] != "sl" || parts[1] != "local_address" ||
+				(parts[2] != "rem_address" && parts[2] != "remote_address") || parts[3] != "st" {
+				return nil, errors.New("invalid proc tcp header")
+			}
+			listening = make(map[uint16]bool)
 			continue
 		}
 		if len(parts) < 4 {
@@ -108,6 +134,9 @@ func ParseListeningTCP(raw string) (map[uint16]bool, error) {
 		if state == 10 { // TCP_LISTEN
 			listening[uint16(p)] = true
 		}
+	}
+	if listening == nil {
+		return nil, errors.New("invalid proc tcp header")
 	}
 	return listening, nil
 }
@@ -171,8 +200,10 @@ func Evaluate(s Snapshot) (Report, error) {
 // MutationRequirements makes installation-specific blocking thresholds explicit.
 // Callers must use an owner-reviewed policy; this package does not certify OS support.
 type MutationRequirements struct {
-	MinimumDiskBytes uint64
-	RequiredTCPPorts []uint16
+	// MinimumMemAvailableKB is optional; zero means no caller-selected RAM threshold.
+	MinimumMemAvailableKB uint64
+	MinimumDiskBytes      uint64
+	RequiredTCPPorts      []uint16
 }
 
 // MutationGate is a fail-closed decision over a read-only Snapshot. Allowed only
@@ -193,6 +224,14 @@ func EvaluateMutationGate(s Snapshot, requirements MutationRequirements) Mutatio
 		gate.Blockers = append(gate.Blockers, "invalid_os_facts")
 	} else if !report.Candidate {
 		gate.Blockers = append(gate.Blockers, "unsupported_os")
+	}
+
+	if requirements.MinimumMemAvailableKB > 0 {
+		if !s.MemoryKnown {
+			gate.Blockers = append(gate.Blockers, "memory_unknown")
+		} else if s.MemAvailableKB < requirements.MinimumMemAvailableKB {
+			gate.Blockers = append(gate.Blockers, "memory_below_minimum")
+		}
 	}
 
 	if requirements.MinimumDiskBytes == 0 {
@@ -223,13 +262,35 @@ func EvaluateMutationGate(s Snapshot, requirements MutationRequirements) Mutatio
 	return gate
 }
 
+func readOSRelease(path string) (string, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	return readOSReleaseFrom(file)
+}
+
+func readOSReleaseFrom(reader io.Reader) (string, error) {
+	const maxBytes = 64 * 1024
+	data, err := io.ReadAll(io.LimitReader(reader, maxBytes+1))
+	if len(data) > maxBytes {
+		return "", errors.New("os-release exceeds 64 KiB")
+	}
+	if err != nil {
+		// An unread tail may contain duplicate or invalid identity fields.
+		return "", err
+	}
+	return string(data), nil
+}
+
 // DetectSnapshot collects best-effort, READ-ONLY host facts. It never binds
 // ports, changes packages, writes files, modifies firewall rules or probes
 // credentials. Unknown resource readings remain unknown so a future gate can
 // fail closed instead of interpreting an unreadable resource as available.
 func DetectSnapshot(path string) (Snapshot, error) {
-	osRelease, osErr := os.ReadFile(path)
-	s := Snapshot{OSRelease: string(osRelease), GOOS: runtime.GOOS, Arch: runtime.GOARCH}
+	osRelease, osErr := readOSRelease(path)
+	s := Snapshot{OSRelease: osRelease, GOOS: runtime.GOOS, Arch: runtime.GOARCH}
 	if data, err := os.ReadFile("/proc/meminfo"); err == nil {
 		if kb, err := ParseMemAvailableKB(string(data)); err == nil {
 			s.MemAvailableKB, s.MemoryKnown = kb, true
@@ -241,11 +302,12 @@ func DetectSnapshot(path string) (Snapshot, error) {
 	listeners := map[uint16]bool{}
 	seen := 0
 	for _, proc := range []string{"/proc/net/tcp", "/proc/net/tcp6"} {
-		b, err := os.ReadFile(proc)
+		table, err := os.Open(proc)
 		if err != nil {
 			continue
 		}
-		ports, err := ParseListeningTCP(string(b))
+		ports, err := parseListeningTCP(table)
+		table.Close()
 		if err != nil {
 			continue
 		}

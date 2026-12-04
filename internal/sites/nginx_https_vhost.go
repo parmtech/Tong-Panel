@@ -34,7 +34,10 @@ func RenderNginxHTTPSVhost(site SiteRecord, paths HostingPaths, tls NginxTLSFile
 	}
 
 	root := path.Join(paths.TenantRoot, "tenants", site.TenantID, site.DocumentRoot)
-	socket := path.Join(paths.PHPSocketRoot, site.TenantID, site.SiteID+".sock")
+	socket, err := phpSocketPath(site, paths)
+	if err != nil {
+		return "", err
+	}
 	serverNames := strings.Join(domains, " ")
 	canonical := domains[0]
 

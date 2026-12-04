@@ -2074,7 +2074,7 @@
             "$ref": "#/components/parameters/Origin"
           }
         ],
-        "description": "No recursive directory operation. Quota finalization failure can follow deletion and returns quota_unavailable; it is not guaranteed rollback. An unlink/durability error may report file_durability_unconfirmed after a visible filesystem change.",
+        "description": "No recursive directory operation. Cookie-authenticated DELETE is temporarily denied pending reviewed session-revocation admission and recovery semantics; developer bearer DELETE remains available for the development prototype. Quota finalization failure can follow deletion and returns quota_unavailable; it is not guaranteed rollback. An unlink/durability error may report file_durability_unconfirmed after a visible filesystem change.",
         "responses": {
           "204": {
             "description": "File removed and quota accounting updated; no body.",
@@ -2133,7 +2133,7 @@
             }
           },
           "403": {
-            "description": "Files permission, tenant-root or cookie CSRF check denied.",
+            "description": "Files permission, tenant-root or cookie CSRF check denied; cookie-backed DELETE is also temporarily denied pending reviewed session-revocation admission and recovery semantics.",
             "headers": {
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestID"

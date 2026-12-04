@@ -5,12 +5,14 @@ on:
       - 'cmd/tongd/ui/**'
       - 'web/src/**'
       - 'web/test/**'
+      - 'web/tsconfig.json'
       - '.github/workflows/ui-checks.yml'
   pull_request:
     paths:
       - 'cmd/tongd/ui/**'
       - 'web/src/**'
       - 'web/test/**'
+      - 'web/tsconfig.json'
       - '.github/workflows/ui-checks.yml'
 permissions:
   contents: read

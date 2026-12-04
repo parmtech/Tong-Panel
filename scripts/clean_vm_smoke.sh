@@ -174,7 +174,7 @@ retry_guest_scp() {
 retry_guest_ssh "cloud-init status --wait"
 retry_guest_scp "$VM_RUNNER_TEMP/tong-p1-UNSIGNED-dev-linux-amd64.tar.gz" "$VM_RUNNER_TEMP/SHA256SUMS" "$guest:/home/ci/"
 retry_guest_scp "$VM_RUNNER_TEMP/tong-package-lab/tong-panel-dev-v1.deb" "$VM_RUNNER_TEMP/tong-package-lab/tong-panel-dev-v2.deb" "$VM_RUNNER_TEMP/tong-package-lab/PACKAGES.SHA256SUMS" "$guest:/home/ci/"
-retry_guest_scp scripts/smoke_p1.py "$guest:/home/ci/smoke_p1.py"
+retry_guest_scp scripts/smoke_p1.py scripts/smoke_environment.py "$guest:/home/ci/"
 retry_guest_scp scripts/p2_package_install_vm.sh "$guest:/home/ci/p2_package_install_vm.sh"
 retry_guest_scp scripts/probe_https_isolation.py "$guest:/home/ci/probe_https_isolation.py"
 
@@ -303,22 +303,43 @@ wp_admin_a="tong_admin_a_$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
 wp_admin_b="tong_admin_b_$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
 wp_admin_password_a="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
 wp_admin_password_b="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
+wp_db_a_created=false
+wp_db_b_created=false
+wp_user_a_created=false
+wp_user_b_created=false
 cleanup_wp_lab() {
-  sudo mariadb --protocol=socket -uroot >/dev/null 2>&1 <<SQL || true
-DROP USER IF EXISTS '$wp_user_a'@'localhost';
-DROP USER IF EXISTS '$wp_user_b'@'localhost';
-DROP DATABASE IF EXISTS \`$wp_db_a\`;
-DROP DATABASE IF EXISTS \`$wp_db_b\`;
-SQL
-  rm -f /home/ci/wp-tenant-a.cnf /home/ci/wp-tenant-b.cnf /home/ci/wp-tenant-a.json /home/ci/wp-tenant-b.json
-  sudo rm -f /srv/tong/tenants/tenant-a/run/site-a/wp-install.json /srv/tong/tenants/tenant-b/run/site-b/wp-install.json /srv/tong/tenants/tenant-a/run/site-a/wp-install-lab.php /srv/tong/tenants/tenant-b/run/site-b/wp-install-lab.php /srv/tong/tenants/tenant-a/sites/site-a/public/wordpress/wp-content/mu-plugins/tong-lab-isolation.php /srv/tong/tenants/tenant-b/sites/site-b/public/wordpress/wp-content/mu-plugins/tong-lab-isolation.php /home/ci/wp-install-lab.php /home/ci/wp-install-a.log /home/ci/wp-install-b.log
+  # Deletion authority comes only from a successful CREATE in this invocation.
+  if [[ "$wp_user_a_created" == true ]]; then
+    sudo mariadb --protocol=socket -uroot -e "DROP USER IF EXISTS '$wp_user_a'@'localhost'" >/dev/null 2>&1 || true
+  fi
+  if [[ "$wp_user_b_created" == true ]]; then
+    sudo mariadb --protocol=socket -uroot -e "DROP USER IF EXISTS '$wp_user_b'@'localhost'" >/dev/null 2>&1 || true
+  fi
+  if [[ "$wp_db_a_created" == true ]]; then
+    sudo mariadb --protocol=socket -uroot -e "DROP DATABASE IF EXISTS \`$wp_db_a\`" >/dev/null 2>&1 || true
+  fi
+  if [[ "$wp_db_b_created" == true ]]; then
+    sudo mariadb --protocol=socket -uroot -e "DROP DATABASE IF EXISTS \`$wp_db_b\`" >/dev/null 2>&1 || true
+  fi
+  rm -f /home/ci/wp-tenant-a.cnf /home/ci/wp-tenant-b.cnf /home/ci/wp-tenant-a.json /home/ci/wp-tenant-b.json /home/ci/wordpress-backup-source-quiesced
+  # Leave tenant-owned content to disposable-overlay teardown: cleanup must
+  # never traverse a rejected wp-content/mu-plugins symlink.
+  sudo rm -f /srv/tong/tenants/tenant-a/run/site-a/wp-install.json /srv/tong/tenants/tenant-b/run/site-b/wp-install.json /srv/tong/tenants/tenant-a/run/site-a/wp-install-lab.php /srv/tong/tenants/tenant-b/run/site-b/wp-install-lab.php /home/ci/wp-install-lab.php /home/ci/wp-install-a.log /home/ci/wp-install-b.log
 }
 trap cleanup_wp_lab EXIT
+sudo mariadb --protocol=socket -uroot -e "CREATE DATABASE \`$wp_db_a\`"
+wp_db_a_created=true
+sudo mariadb --protocol=socket -uroot -e "CREATE DATABASE \`$wp_db_b\`"
+wp_db_b_created=true
 sudo mariadb --protocol=socket -uroot <<SQL
-CREATE DATABASE \`$wp_db_a\`;
-CREATE DATABASE \`$wp_db_b\`;
 CREATE USER '$wp_user_a'@'localhost' IDENTIFIED BY '$wp_password_a';
+SQL
+wp_user_a_created=true
+sudo mariadb --protocol=socket -uroot <<SQL
 CREATE USER '$wp_user_b'@'localhost' IDENTIFIED BY '$wp_password_b';
+SQL
+wp_user_b_created=true
+sudo mariadb --protocol=socket -uroot <<SQL
 GRANT ALL PRIVILEGES ON \`$wp_db_a\`.* TO '$wp_user_a'@'localhost';
 GRANT ALL PRIVILEGES ON \`$wp_db_b\`.* TO '$wp_user_b'@'localhost';
 CREATE TABLE \`$wp_db_a\`.tong_lab_marker (value VARCHAR(32) NOT NULL);
@@ -741,13 +762,23 @@ smoke_stage=mariadb_isolation
 bash ./tong-p1-dev/tests/mariadb-isolation.sh
 smoke_stage=encrypted_backup_restore
 bash ./tong-p1-dev/tests/encrypted-backup-restore.sh
+bash ./tong-p1-dev/tests/encrypted-backup-restore.sh b
 smoke_stage=wordpress_backup_restore
 sudo env TONG_DISPOSABLE_WORDPRESS_RESTORE=1 bash ./smoke_wordpress_backup_source.sh "$wp_db_a" tenant_a_ "$wp_admin_a"
+sudo env TONG_DISPOSABLE_WORDPRESS_RESTORE=1 bash ./smoke_wordpress_backup_source.sh "$wp_db_b" tenant_b_ "$wp_admin_b" b
 smoke_stage=p1_smoke
 python3 /home/ci/smoke_p1.py /home/ci/tong-p1-dev/bin/tongd
 smoke_stage=doctor
-/home/ci/tong-p1-dev/bin/tongctl doctor > doctor.json
-python3 -c 'import json; d=json.load(open("doctor.json")); assert len(d["checks"]) == 4; print("clean-guest doctor JSON parsed; support remains uncertified")'
+python3 /home/ci/smoke_environment.py /home/ci/tong-p1-dev/bin/tongctl doctor > doctor.json
+python3 - <<'PY_DOCTOR'
+import json
+
+with open("doctor.json", encoding="utf-8") as source:
+    report = json.load(source)
+if len(report["checks"]) != 4:
+    raise SystemExit("unexpected clean-guest doctor check count")
+print("clean-guest doctor JSON parsed; support remains uncertified")
+PY_DOCTOR
 smoke_stage=package_lifecycle
 bash ./p2_package_install_vm.sh ./tong-panel-dev-v1.deb ./tong-panel-dev-v2.deb
 GUEST
@@ -760,9 +791,9 @@ ssh "${ssh_opts[@]}" "$guest" bash /home/ci/guest-check.sh "$VM_EXPECTED_ID" "$V
 # overlay from the pristine cloud image. The runner temp directory is transient
 # test staging; this is not a real offsite provider or durable backup service.
 vm_stage=ciphertext_staging
-retry_guest_scp "$guest:/home/ci/tenant-a.backup.tpbk" "$guest:/home/ci/wrapping.key" "$work/"
-retry_guest_scp "$guest:/home/ci/tenant-a-wordpress.backup.tpbk" "$work/"
-chmod 600 "$work/tenant-a.backup.tpbk" "$work/tenant-a-wordpress.backup.tpbk" "$work/wrapping.key"
+retry_guest_scp "$guest:/home/ci/tenant-a.backup.tpbk" "$guest:/home/ci/tenant-b.backup.tpbk" "$guest:/home/ci/wrapping.key" "$work/"
+retry_guest_scp "$guest:/home/ci/tenant-a-wordpress.backup.tpbk" "$guest:/home/ci/tenant-b-wordpress.backup.tpbk" "$work/"
+chmod 600 "$work/tenant-a.backup.tpbk" "$work/tenant-b.backup.tpbk" "$work/tenant-a-wordpress.backup.tpbk" "$work/tenant-b-wordpress.backup.tpbk" "$work/wrapping.key"
 # Conditional commands suppress ERR, so distinguish absence from command failure
 # explicitly. Native diagnostics may contain private staging paths.
 require_no_plaintext() {
@@ -787,11 +818,18 @@ require_ciphertext_size() {
     host_fail "$check_status" "$check_line"
   fi
 }
-require_no_plaintext 'private-tenant-restore-fixture-v1' "$work/tenant-a.backup.tpbk"
+require_ciphertext_size "$work/tenant-a.backup.tpbk"
+require_ciphertext_size "$work/tenant-b.backup.tpbk"
+require_no_plaintext 'private-tenant-restore-fixture-a-v1' "$work/tenant-a.backup.tpbk"
+require_no_plaintext 'private-tenant-restore-fixture-b-v1' "$work/tenant-b.backup.tpbk"
 require_ciphertext_size "$work/tenant-a-wordpress.backup.tpbk"
-require_no_plaintext 'private-wp-restore-db-v1' "$work/tenant-a-wordpress.backup.tpbk"
-require_no_plaintext 'private-wp-restore-upload-v1' "$work/tenant-a-wordpress.backup.tpbk"
+require_ciphertext_size "$work/tenant-b-wordpress.backup.tpbk"
+require_no_plaintext 'private-wp-restore-db-tenant-a-v1' "$work/tenant-a-wordpress.backup.tpbk"
+require_no_plaintext 'private-wp-restore-upload-tenant-a-v1' "$work/tenant-a-wordpress.backup.tpbk"
 require_no_plaintext 'Tong Tenant Alpha Lab' "$work/tenant-a-wordpress.backup.tpbk"
+require_no_plaintext 'private-wp-restore-db-tenant-b-v1' "$work/tenant-b-wordpress.backup.tpbk"
+require_no_plaintext 'private-wp-restore-upload-tenant-b-v1' "$work/tenant-b-wordpress.backup.tpbk"
+require_no_plaintext 'Tong Tenant Beta Lab' "$work/tenant-b-wordpress.backup.tpbk"
 source_vm_pid="$(cat "$pidfile")"
 vm_stage=source_guest_shutdown
 ssh "${ssh_opts[@]}" "$guest" sudo poweroff >/dev/null 2>&1 || true
@@ -835,8 +873,8 @@ done
 [[ "$ready" == true ]] || { echo "Timed out waiting for fresh restore VM SSH"; host_fail 1 "$LINENO"; }
 vm_stage=restore_guest_setup
 retry_guest_ssh "cloud-init status --wait"
-retry_guest_scp "$work/tenant-a.backup.tpbk" "$work/wrapping.key" "$guest:/home/ci/"
-retry_guest_scp "$work/tenant-a-wordpress.backup.tpbk" "$guest:/home/ci/"
+retry_guest_scp "$work/tenant-a.backup.tpbk" "$work/tenant-b.backup.tpbk" "$work/wrapping.key" "$guest:/home/ci/"
+retry_guest_scp "$work/tenant-a-wordpress.backup.tpbk" "$work/tenant-b-wordpress.backup.tpbk" "$guest:/home/ci/"
 retry_guest_scp "$VM_RUNNER_TEMP/tong-p1-dev/bin/tongbackup" "$guest:/home/ci/tongbackup"
 retry_guest_scp "$VM_RUNNER_TEMP/tong-p1-dev/tests/sites.test" "$guest:/home/ci/sites.test"
 retry_guest_scp scripts/smoke_wordpress_restore_target.sh "$guest:/home/ci/smoke_wordpress_restore_target.sh"
@@ -862,22 +900,50 @@ sudo apt-get update
 sudo apt-get install -y --no-install-recommends mariadb-server
 sudo systemctl start mariadb
 restore_stage=restore_database_restore
-sudo mariadb --protocol=socket -uroot -e 'CREATE DATABASE tp_backup_source'
-./tongbackup decrypt --tenant tenant-a --key-file /home/ci/wrapping.key --output /home/ci/restore.sql < /home/ci/tenant-a.backup.tpbk
-sudo mariadb --protocol=socket -uroot tp_backup_source < /home/ci/restore.sql
-restored="$(sudo mariadb --protocol=socket -uroot --batch --skip-column-names tp_backup_source -e 'SELECT value FROM restore_marker')"
-[[ "$restored" == private-tenant-restore-fixture-v1 ]]
+sudo mariadb --protocol=socket -uroot <<'SQL'
+CREATE DATABASE tp_backup_restore_a;
+CREATE DATABASE tp_backup_restore_b;
+CREATE TABLE tp_backup_restore_a.restore_guard (value VARCHAR(80) NOT NULL);
+CREATE TABLE tp_backup_restore_b.restore_guard (value VARCHAR(80) NOT NULL);
+INSERT INTO tp_backup_restore_a.restore_guard VALUES ('untouched-before-restore');
+INSERT INTO tp_backup_restore_b.restore_guard VALUES ('untouched-before-restore');
+SQL
 restore_stage=restore_tenant_denial
 if ./tongbackup decrypt --tenant tenant-b --key-file /home/ci/wrapping.key --output /home/ci/should-not-exist.sql < /home/ci/tenant-a.backup.tpbk >/dev/null 2>&1; then
   echo 'fresh-host restore accepted the wrong tenant' >&2
   fail_restore 1 "$LINENO"
 fi
 [[ ! -e /home/ci/should-not-exist.sql ]]
-printf '%s\n' 'PASS: encrypted MariaDB backup restored on a fresh VM from a pristine distro image'
+if ./tongbackup decrypt --tenant tenant-a --key-file /home/ci/wrapping.key --output /home/ci/should-not-exist-b.sql < /home/ci/tenant-b.backup.tpbk >/dev/null 2>&1; then
+  echo 'fresh-host restore accepted tenant A for tenant B artifact' >&2
+  fail_restore 1 "$LINENO"
+fi
+[[ ! -e /home/ci/should-not-exist-b.sql ]]
+guard_a="$(sudo mariadb --protocol=socket -uroot --batch --skip-column-names tp_backup_restore_a -e 'SELECT value FROM restore_guard')"
+guard_b="$(sudo mariadb --protocol=socket -uroot --batch --skip-column-names tp_backup_restore_b -e 'SELECT value FROM restore_guard')"
+[[ "$guard_a" == untouched-before-restore && "$guard_b" == untouched-before-restore ]]
+restore_stage=restore_database_restore
+./tongbackup decrypt --tenant tenant-a --key-file /home/ci/wrapping.key --output /home/ci/restore-a.sql < /home/ci/tenant-a.backup.tpbk
+sudo mariadb --protocol=socket -uroot tp_backup_restore_a < /home/ci/restore-a.sql
+restored_a="$(sudo mariadb --protocol=socket -uroot --batch --skip-column-names tp_backup_restore_a -e 'SELECT value FROM restore_marker')"
+guard_a="$(sudo mariadb --protocol=socket -uroot --batch --skip-column-names tp_backup_restore_a -e 'SELECT value FROM restore_guard')"
+guard_b="$(sudo mariadb --protocol=socket -uroot --batch --skip-column-names tp_backup_restore_b -e 'SELECT value FROM restore_guard')"
+[[ "$restored_a" == private-tenant-restore-fixture-a-v1 ]]
+[[ "$guard_a" == untouched-before-restore && "$guard_b" == untouched-before-restore ]]
+./tongbackup decrypt --tenant tenant-b --key-file /home/ci/wrapping.key --output /home/ci/restore-b.sql < /home/ci/tenant-b.backup.tpbk
+sudo mariadb --protocol=socket -uroot tp_backup_restore_b < /home/ci/restore-b.sql
+restored_b="$(sudo mariadb --protocol=socket -uroot --batch --skip-column-names tp_backup_restore_b -e 'SELECT value FROM restore_marker')"
+restored_a_after_b="$(sudo mariadb --protocol=socket -uroot --batch --skip-column-names tp_backup_restore_a -e 'SELECT value FROM restore_marker')"
+guard_a="$(sudo mariadb --protocol=socket -uroot --batch --skip-column-names tp_backup_restore_a -e 'SELECT value FROM restore_guard')"
+guard_b="$(sudo mariadb --protocol=socket -uroot --batch --skip-column-names tp_backup_restore_b -e 'SELECT value FROM restore_guard')"
+[[ "$restored_a_after_b" == private-tenant-restore-fixture-a-v1 ]]
+[[ "$restored_b" == private-tenant-restore-fixture-b-v1 ]]
+[[ "$guard_a" == untouched-before-restore && "$guard_b" == untouched-before-restore ]]
+printf '%s\n' 'PASS: tenant A and B encrypted MariaDB backups restored to separate databases on a fresh VM; reciprocal tenant denials left both guard rows unchanged'
 restore_stage=wordpress_restore
 TONG_DISPOSABLE_WORDPRESS_RESTORE=1 bash /home/ci/smoke_wordpress_restore_target.sh
 restore_stage=restore_cleanup
-rm -f -- /home/ci/restore.sql /home/ci/tenant-a.backup.tpbk
+rm -f -- /home/ci/restore.sql /home/ci/restore-a.sql /home/ci/restore-b.sql /home/ci/tenant-a.backup.tpbk /home/ci/tenant-b.backup.tpbk /home/ci/tenant-a-wordpress.backup.tpbk /home/ci/tenant-b-wordpress.backup.tpbk
 RESTORE
 retry_guest_scp "$work/restore-check.sh" "$guest:/home/ci/restore-check.sh"
 vm_stage=restore_guest_restore

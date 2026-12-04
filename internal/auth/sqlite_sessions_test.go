@@ -170,6 +170,26 @@ func TestSQLiteSessionPersistenceRevocationAndMembershipRecheck(t *testing.T) {
 	}
 }
 
+func TestSQLiteSessionCheckRejectsRemovedMembership(t *testing.T) {
+	_, db, store := openSessionDB(t)
+	now := time.Date(2026, 10, 27, 0, 0, 0, 0, time.UTC)
+	store.now = func() time.Time { return now }
+	p := rbac.Principal{UserID: "user-a", TenantID: "tenant-a", Role: rbac.Owner}
+	token, csrf, _, err := store.Issue(p, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("DELETE FROM memberships WHERE tenant_id=? AND identity_id=?", p.TenantID, p.UserID); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := store.Check(token); ok {
+		t.Fatal("session remained valid after tenant membership removal")
+	}
+	if store.CheckCSRF(token, csrf) {
+		t.Fatal("CSRF check accepted a session after tenant membership removal")
+	}
+}
+
 func TestSQLiteSessionCheckSamplesExpiryAfterWriterWait(t *testing.T) {
 	cases := []struct {
 		name      string
