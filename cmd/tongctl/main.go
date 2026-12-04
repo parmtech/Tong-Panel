@@ -31,6 +31,34 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "reissue-bootstrap-secret" {
+		if err := localBootstrapSecretReissue(os.Args[2:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "local bootstrap re-issue:", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "setup" {
+		if err := localPanelSetup(os.Args[2:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "panel setup:", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "reset-mfa" {
+		if err := localResetMFA(os.Args[2:], os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "local MFA reset:", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "replace-panel-cert" {
+		if err := localReplacePanelCert(os.Args[2:], os.Stdout, nil); err != nil {
+			fmt.Fprintln(os.Stderr, "panel certificate replacement:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "preflight" {
 		code, err := runInstallPreflight(os.Args[2:], os.Stdout, preflight.DetectSnapshot)
 		if err != nil {
@@ -42,7 +70,7 @@ func main() {
 		return
 	}
 	if len(os.Args) != 2 || os.Args[1] != "doctor" {
-		fmt.Fprintln(os.Stderr, "usage: tongctl doctor | tongctl support-bundle | tongctl preflight --min-disk-bytes BYTES --required-tcp-ports PORT[,PORT...] [--min-memory-kb KB] | tongctl bootstrap-owner --db PATH --username NAME --tenant NAME --password-stdin")
+		fmt.Fprintln(os.Stderr, "usage: tongctl doctor | tongctl support-bundle | tongctl preflight --min-disk-bytes BYTES --required-tcp-ports PORT[,PORT...] [--min-memory-kb KB] | tongctl bootstrap-owner --db PATH --username NAME --tenant NAME --password-stdin | tongctl reissue-bootstrap-secret --db PATH | tongctl setup --origin URL [--config PATH] [--secrets PATH] [--user NAME] [--db PATH] [--listen ADDR] [--trusted-proxies IP[,IP...]] | tongctl reset-mfa --db PATH --tenant NAME --username NAME --confirm-total-loss | tongctl replace-panel-cert --cert PATH --key PATH [--config PATH] [--journal PATH] [--vhost PATH]")
 		os.Exit(2)
 	}
 	if err := runDoctor(os.Stdout, preflight.Detect); err != nil {
