@@ -77,6 +77,18 @@ func TestParseAvailableMemory(t *testing.T) {
 	}
 }
 
+func TestParseTotalMemory(t *testing.T) {
+	kb, err := ParseMemTotalKB("MemTotal: 4194304 kB\nMemFree: 1024 kB\nMemAvailable: 2048000 kB\n")
+	if err != nil || kb != 4194304 {
+		t.Fatalf("value %d: %v", kb, err)
+	}
+	for _, raw := range []string{"MemFree: 100 kB", "MemTotal: 0 kB", "MemTotal: -5 kB", "MemTotal: 100 MB"} {
+		if _, err := ParseMemTotalKB(raw); err == nil {
+			t.Fatalf("accepted %q", raw)
+		}
+	}
+}
+
 func TestListeningPortParsingRejectsIncompleteRecords(t *testing.T) {
 	const header = "  sl  local_address rem_address st\n"
 	for _, row := range []string{
