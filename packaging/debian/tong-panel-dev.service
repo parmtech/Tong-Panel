@@ -2,6 +2,11 @@
 Description=Tong Panel unsigned loopback developer preview
 After=network.target
 Documentation=https://github.com/parmtech/Tong-Panel
+# Restart policy (TP2 round 10, Q10): bounded retries for transient
+# failures, then stopped — a config error is deterministic and would fail
+# the same way on every restart. 5 attempts in a minute, then stopped.
+StartLimitBurst=5
+StartLimitIntervalSec=60s
 
 [Service]
 Type=simple
