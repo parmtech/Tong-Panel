@@ -14,7 +14,16 @@ func publicHandler(core *api.Server) http.Handler {
 	mux := http.NewServeMux()
 	handler := core.Handler()
 	mux.Handle("/healthz", handler)
+	mux.Handle("/readyz", handler)
 	mux.Handle("/api/", handler)
+	// The first-login / MFA-reset setup surface lives on the same
+	// api handler (registered only when Server.Setup is configured;
+	// a server without it answers 404 there, exactly as for the
+	// nonexistent login routes). Without this mount the production
+	// daemon would serve the panel but never the setup acts, and the
+	// installer-issued bootstrap secret would have no endpoint to be
+	// presented to.
+	mux.Handle("/setup/", handler)
 	root, _ := fs.Sub(assets, "ui")
 	static := http.FileServer(http.FS(root))
 	uiStatic := http.StripPrefix("/ui/", static)
