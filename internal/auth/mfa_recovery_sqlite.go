@@ -50,6 +50,26 @@ func (s *SQLiteRecoveryStore) IssueTrusted(ctx context.Context, tenant, identity
 	if s == nil || !validMFAIdentity(tenant) || !validMFAIdentity(identity) {
 		return nil, ErrRecoveryDenied
 	}
+	codes, err := s.newRecoveryCodes()
+	if err != nil {
+		return nil, err
+	}
+	err = s.transaction(ctx, func(conn *sql.Conn) error {
+		enrollment, err := recoveryEnrollment(ctx, conn, tenant, identity)
+		if err != nil {
+			return err
+		}
+		return s.issueCodesInTransaction(ctx, conn, tenant, identity, enrollment, codes, s.now().UTC())
+	})
+	if err != nil {
+		return nil, err
+	}
+	return codes, nil
+}
+
+// newRecoveryCodes generates one fresh set of 8 codes (256 random bits
+// each). The caller must return them exactly once and never log them.
+func (s *SQLiteRecoveryStore) newRecoveryCodes() ([]string, error) {
 	codes := make([]string, recoveryCodeCount)
 	for i := range codes {
 		var raw [32]byte
@@ -59,29 +79,33 @@ func (s *SQLiteRecoveryStore) IssueTrusted(ctx context.Context, tenant, identity
 		codes[i] = hex.EncodeToString(raw[:])
 		clear(raw[:])
 	}
-	err := s.transaction(ctx, func(conn *sql.Conn) error {
-		enrollment, err := recoveryEnrollment(ctx, conn, tenant, identity)
-		if err != nil {
-			return err
-		}
-		if _, err := conn.ExecContext(ctx, "DELETE FROM mfa_recovery_sets WHERE tenant_id=? AND identity_id=?", tenant, identity); err != nil {
-			return err
-		}
-		hash := sha256.Sum256([]byte(enrollment))
-		if _, err := conn.ExecContext(ctx, "INSERT INTO mfa_recovery_sets(tenant_id,identity_id,enrollment_sha256,window_started_unix) VALUES(?,?,?,?)", tenant, identity, hash[:], s.now().UTC().Unix()); err != nil {
-			return err
-		}
-		for _, code := range codes {
-			if _, err := conn.ExecContext(ctx, "INSERT INTO mfa_recovery_codes(tenant_id,identity_id,code_sha256) VALUES(?,?,?)", tenant, identity, s.digest(tenant, identity, code)); err != nil {
-				return err
-			}
-		}
-		return recoveryAudit(ctx, conn, tenant, identity, "auth.recovery_codes_issued")
-	})
-	if err != nil {
-		return nil, err
-	}
 	return codes, nil
+}
+
+// issueCodesInTransaction replaces the identity's recovery set with a
+// fresh one, in the caller's writer transaction. The caller must have
+// verified in the same transaction that the enrollment row is active
+// and that the envelope is the current one — the set is bound to that
+// envelope, so an enrollment change invalidates the whole set. Used by
+// IssueTrusted and by the first-login completion, which issues the
+// owner's first codes atomically with the owner creation.
+func (s *SQLiteRecoveryStore) issueCodesInTransaction(ctx context.Context, conn *sql.Conn, tenant, identity, enrollment string, codes []string, nowTime time.Time) error {
+	if len(codes) != recoveryCodeCount {
+		return ErrRecoveryDenied
+	}
+	if _, err := conn.ExecContext(ctx, "DELETE FROM mfa_recovery_sets WHERE tenant_id=? AND identity_id=?", tenant, identity); err != nil {
+		return err
+	}
+	hash := sha256.Sum256([]byte(enrollment))
+	if _, err := conn.ExecContext(ctx, "INSERT INTO mfa_recovery_sets(tenant_id,identity_id,enrollment_sha256,window_started_unix) VALUES(?,?,?,?)", tenant, identity, hash[:], nowTime.UTC().Unix()); err != nil {
+		return err
+	}
+	for _, code := range codes {
+		if _, err := conn.ExecContext(ctx, "INSERT INTO mfa_recovery_codes(tenant_id,identity_id,code_sha256) VALUES(?,?,?)", tenant, identity, s.digest(tenant, identity, code)); err != nil {
+			return err
+		}
+	}
+	return recoveryAudit(ctx, conn, tenant, identity, "auth.recovery_codes_issued")
 }
 
 // ConsumeTrusted consumes one code and revokes ALL sessions for the identity,
@@ -188,10 +212,14 @@ func recoveryAudit(ctx context.Context, conn *sql.Conn, tenant, identity, action
 		return err
 	}
 	id := hex.EncodeToString(raw[:])
-	if action == "auth.recovery_denied" {
+	if action == "auth.recovery_denied" || action == "auth.mfa_reset_denied" {
 		// An unsuccessful attempt must not claim that the account owner acted.
+		ref := "auth.recovery"
+		if action == "auth.mfa_reset_denied" {
+			ref = "auth.mfa_reset"
+		}
 		_, err := conn.ExecContext(ctx, `INSERT INTO audit_events(id,tenant_id,actor_kind,actor_ref,action,subject_id,request_id)
-			VALUES(?,?,'system','auth.recovery',?,?,?)`, id, tenant, action, identity, id)
+			VALUES(?,?,'system',?,?,?,?)`, id, tenant, ref, action, identity, id)
 		return err
 	}
 	_, err := conn.ExecContext(ctx, `INSERT INTO audit_events(id,tenant_id,actor_identity_id,actor_kind,action,subject_id,request_id)
