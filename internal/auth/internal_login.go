@@ -144,7 +144,10 @@ func (s *InternalLoginService) AuthenticateTrusted(ctx context.Context, tenant, 
 	}
 	defer clear(rawToken[:])
 	defer clear(rawCSRF[:])
-	lifetime := 30 * time.Minute // interim short absolute lifetime; not an idle timer
+	// Decided ADR-009 policy: 12-hour absolute lifetime with a 30-minute
+	// idle deadline (whichever is earlier). The idle deadline is NOT the
+	// absolute expiry: an active session still ends 12 hours after issue.
+	lifetime := SessionAbsoluteLifetime
 	sessionID := hex.EncodeToString(rawID[:])
 	auditID := hex.EncodeToString(rawAudit[:])
 	tokenHash := sha256.Sum256(rawToken[:])
@@ -192,6 +195,10 @@ func (s *InternalLoginService) AuthenticateTrusted(ctx context.Context, tenant, 
 		return denied, ErrLoginDenied
 	}
 	expires := now.Add(lifetime)
+	idleUntil := now.Add(SessionIdleTimeout)
+	if expires.Before(idleUntil) {
+		idleUntil = expires
+	}
 	if upgradedPHC != "" {
 		// The initial verifier is part of the snapshot checked above. Replace
 		// only that exact value, in the same transaction as MFA replay, session,
@@ -231,7 +238,7 @@ func (s *InternalLoginService) AuthenticateTrusted(ctx context.Context, tenant, 
 		"INSERT INTO sessions(id,tenant_id,identity_id,token_sha256,csrf_sha256,expires_at,idle_deadline_unix) "+
 			"VALUES(?,?,?,?,?,?,?)",
 		sessionID, tenant, identity, tokenHash[:], csrfHash[:],
-		expires.Format(time.RFC3339Nano), expires.Unix()); err != nil {
+		expires.Format(time.RFC3339Nano), idleUntil.Unix()); err != nil {
 		return denied, err
 	}
 	if _, err := conn.ExecContext(ctx,
