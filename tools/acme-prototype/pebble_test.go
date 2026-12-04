@@ -67,7 +67,7 @@ func (p *observedProvider) CleanUp(domain, token, keyAuth string) error {
 // listeners, real challenge validation and verified local TLS. Keys stay in RAM.
 func TestPebbleHTTP01(t *testing.T) {
 	for _, scenario := range []struct {
-		name, domain                     string
+		name, domain                    string
 		force404, canceled, preCanceled bool
 	}{
 		{name: "valid", domain: "valid.acme.test"},
