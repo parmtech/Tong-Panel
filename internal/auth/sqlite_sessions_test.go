@@ -190,6 +190,89 @@ func TestSQLiteSessionCheckRejectsRemovedMembership(t *testing.T) {
 	}
 }
 
+// TestSQLiteSessionCheckDeniesTamperedTenantOrIdentity (TP3 checklist
+// 3.6) pins the per-request re-resolution against a tampered session
+// row: the principal is re-read from the membership join on every
+// Check, so a session whose stored tenant or identity no longer
+// resolves to a live membership is denied — the bearer token alone
+// never establishes a tenant.
+//
+// Two layers enforce this, and the test exercises the second: the
+// schema's FOREIGN KEY (sessions.tenant_id, identity_id) REFERENCES
+// memberships ON DELETE CASCADE already blocks writing such a row
+// through any foreign_keys(1) connection (a plain UPDATE fails with
+// a constraint error), so the tamper here is written through a
+// dedicated foreign_keys=OFF connection — simulating a row that
+// reached the database another way (a buggy older writer, a restore,
+// direct file manipulation). Even then, Check denies it, because the
+// read path joins memberships rather than trusting the row. The
+// stored row is server-side state (the client supplies only the
+// token); a rewrite of the row itself requires database write access,
+// which is already full compromise. What this test proves is the
+// join, not the storage.
+func TestSQLiteSessionCheckDeniesTamperedTenantOrIdentity(t *testing.T) {
+	path, db, store := openSessionDB(t)
+	now := time.Date(2026, 10, 27, 0, 0, 0, 0, time.UTC)
+	store.now = func() time.Time { return now }
+	p := rbac.Principal{UserID: "user-a", TenantID: "tenant-a", Role: rbac.Owner}
+	token, csrf, _, err := store.Issue(p, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := store.Check(token); !ok {
+		t.Fatal("valid session was denied before tampering")
+	}
+	// A plain UPDATE through the FK-enforcing pool must fail: the
+	// schema itself refuses a session naming a non-member pair.
+	if _, err := db.Exec("UPDATE sessions SET tenant_id='tenant-b'"); err == nil {
+		t.Fatal("foreign-key-enforcing connection accepted a tampered tenant_id")
+	}
+	// Write the tampered row through a dedicated connection with
+	// foreign-key enforcement off for that connection only.
+	tamper := func(tenant, identity string) {
+		t.Helper()
+		raw, err := database.Open(context.Background(), path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer raw.Close()
+		conn, err := raw.Conn(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		if _, err := conn.ExecContext(context.Background(), "PRAGMA foreign_keys=OFF"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := conn.ExecContext(context.Background(), "UPDATE sessions SET tenant_id=?, identity_id=?", tenant, identity); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Tampered tenant: user-a has no membership in tenant-b.
+	tamper("tenant-b", "user-a")
+	if _, ok := store.Check(token); ok {
+		t.Fatal("session with tampered tenant_id remained valid")
+	}
+	if store.CheckCSRF(token, csrf) {
+		t.Fatal("CSRF check passed for a session with tampered tenant_id")
+	}
+	// Restoring the row restores the session: the denial was the
+	// tamper, not the fixture.
+	tamper("tenant-a", "user-a")
+	if _, ok := store.Check(token); !ok {
+		t.Fatal("session was not restored after the tenant_id was repaired")
+	}
+	// Tampered identity: user-b has no membership in tenant-a.
+	tamper("tenant-a", "user-b")
+	if _, ok := store.Check(token); ok {
+		t.Fatal("session with tampered identity_id remained valid")
+	}
+	tamper("tenant-a", "user-a")
+	if got, ok := store.Check(token); !ok || got.UserID != "user-a" || got.TenantID != "tenant-a" {
+		t.Fatalf("session was not restored after the identity_id was repaired: %+v, %v", got, ok)
+	}
+}
+
 func TestSQLiteSessionCheckSamplesExpiryAfterWriterWait(t *testing.T) {
 	cases := []struct {
 		name      string
