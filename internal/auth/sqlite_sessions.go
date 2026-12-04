@@ -16,7 +16,7 @@ import (
 
 // SQLiteSessionStore persists revocable token hashes with absolute and idle
 // expiry. It does not expose HTTP login, cookie issuing, or password verification.
-const sqliteSessionIdle = 30 * time.Minute
+const sqliteSessionIdle = SessionIdleTimeout
 const sqliteSessionLookupTimeout = 5 * time.Second
 
 type SQLiteSessionStore struct {
