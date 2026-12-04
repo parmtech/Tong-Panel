@@ -8,7 +8,6 @@ import (
 	"github.com/parmtech/tong-panel/internal/auth"
 	"github.com/parmtech/tong-panel/internal/database"
 	"github.com/parmtech/tong-panel/internal/jobs"
-	"github.com/parmtech/tong-panel/internal/rbac"
 	"github.com/parmtech/tong-panel/internal/sites"
 	"log"
 	"net/http"
@@ -34,6 +33,16 @@ func runDevelopmentDaemon(ctx context.Context, logger *log.Logger) error {
 	if ctx.Err() != nil {
 		return nil
 	}
+	// A set TONG_PANEL_CONFIG selects the production path (TP2 round
+	// 29, D-C: one binary, two startup paths). The production daemon
+	// loads the config through the strict loader and fails closed on
+	// any problem, before opening a listener or the DB. A missing file
+	// names `tongctl setup` — that command is what creates the config
+	// (TP2 round 16, Comment D). The development path below runs only
+	// when no production config is configured.
+	if configPath := os.Getenv("TONG_PANEL_CONFIG"); configPath != "" {
+		return runProductionDaemon(ctx, logger, configPath)
+	}
 	listenAddress, err := parseDevelopmentListenAddress(os.Getenv("TONG_DEV_LISTEN_ADDR"))
 	if err != nil {
 		return err
@@ -48,13 +57,9 @@ func runDevelopmentDaemon(ctx context.Context, logger *log.Logger) error {
 		return err
 	}
 	var keys *auth.Store
-	token := os.Getenv("TONG_DEV_TOKEN")
-	if token != "" {
-		var err error
-		keys, err = auth.NewDevStore(map[string]rbac.Principal{token: {UserID: "local-dev", TenantID: "dev-tenant", Role: rbac.Owner}})
-		if err != nil {
-			return errors.New("invalid TONG_DEV_TOKEN; expected random token >= 32 characters")
-		}
+	keys, err = loadDevTokenKeys()
+	if err != nil {
+		return err
 	}
 	dataDir := os.Getenv("TONG_DATA_DIR")
 	if dataDir == "" {
