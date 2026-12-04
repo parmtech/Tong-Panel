@@ -1,6 +1,31 @@
 #!/bin/sh
 set -eu
 
+# Service user + data tree + config directory (TP2 round 10, Q2/Q3 —
+# issue #1 comments 7403051681; TP2 round 16, comment 7404273990): the
+# .deb creates the tong-panel service user and owns the /var/lib/tong-panel
+# tree and the /etc/tong-panel directory. The installer must NOT create
+# any of them: if the user does not exist Stage 6 fails closed with a
+# named error, and if either directory is missing Stage 2 fails closed.
+# Hiding a packaging failure behind an installer side effect would make a
+# broken package look installed. This block is idempotent: postinst runs
+# on install and on upgrade, and it must succeed when the user and
+# directories already exist. `tongctl setup` (TP6) writes the initial
+# /etc/tong-panel/panel.conf + auth-secrets into /etc/tong-panel after
+# the installer run; the postinst creates the directory only, never the
+# files — `tongctl setup` fails closed if either file already exists.
+# NOTE: this is the developer package's postinst. When the release
+# package (tong-panel, not tong-panel-dev) is split out, it must carry
+# this same block — the release service user, tree and config directory
+# are identical.
+if ! getent passwd tong-panel >/dev/null 2>&1; then
+    useradd --system --home-dir /var/lib/tong-panel --shell /usr/sbin/nologin --no-create-home tong-panel
+fi
+mkdir -p /var/lib/tong-panel/installer
+mkdir -p /etc/tong-panel
+chown tong-panel:tong-panel /var/lib/tong-panel /var/lib/tong-panel/installer /etc/tong-panel
+chmod 0700 /var/lib/tong-panel /var/lib/tong-panel/installer /etc/tong-panel
+
 if [ -d /run/systemd/system ]; then
     systemctl daemon-reload
 fi
