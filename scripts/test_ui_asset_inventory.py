@@ -300,24 +300,24 @@ class DaemonReadinessTests(unittest.TestCase):
                         with patch("verify_served_ui_assets.threading.Thread",
                                    side_effect=RuntimeError("injected reader construction failure")):
                             with self.assertRaisesRegex(expected_exception, expected_error):
-                                verify_daemon(Path(sys.executable), manifest)
+                                verify_daemon(Path(sys.executable).resolve(), manifest)
                     elif fail_reader_start:
                         with patch("verify_served_ui_assets.threading.Thread.start",
                                    side_effect=RuntimeError("injected reader startup failure")):
                             with self.assertRaisesRegex(expected_exception, expected_error):
-                                verify_daemon(Path(sys.executable), manifest)
+                                verify_daemon(Path(sys.executable).resolve(), manifest)
                     elif fail_reader_join:
                         with patch("verify_served_ui_assets.threading.Thread.is_alive",
                                    return_value=True):
                             with self.assertRaisesRegex(expected_exception, expected_error):
-                                verify_daemon(Path(sys.executable), manifest)
+                                verify_daemon(Path(sys.executable).resolve(), manifest)
                     elif expected_error:
                         with patch("verify_served_ui_assets.verify_asset") as request:
                             with self.assertRaisesRegex(expected_exception, expected_error):
-                                verify_daemon(Path(sys.executable), manifest)
+                                verify_daemon(Path(sys.executable).resolve(), manifest)
                             request.assert_not_called()
                     else:
-                        self.assertEqual(verify_daemon(Path(sys.executable), manifest), 1)
+                        self.assertEqual(verify_daemon(Path(sys.executable).resolve(), manifest), 1)
                 for child in children:
                     self.assertIsNotNone(child.poll())
                     self.assertTrue(child.stderr.closed)
