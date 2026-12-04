@@ -23,14 +23,16 @@ import (
 type Server struct {
 	Keys                *auth.Store
 	Jobs                *jobs.Store
-	SQLJobs             *jobs.SQLiteStore        // explicit dev-only, no automatic users or login
-	Sessions            *auth.SQLiteSessionStore // separately issued sessions, HTTPS only; no login route
-	Files               TenantFileService        // optional, tenant-scoped Files API
-	FileQuota           TenantFileQuota          // required for any Files upload; nil fails closed
-	FileMutationBarrier FileMutationBarrier      // required for quota-sensitive file writes/deletes
-	SiteCatalog         *sites.Catalog           // opt-in tenant site/domain metadata API
-	DomainTXTLookup     sites.TXTLookup          // required for domain proof completion
-	SiteHostingPaths    *sites.HostingPaths      // optional read-only renderer config; never from request data
+	SQLJobs             *jobs.SQLiteStore               // explicit dev-only, no automatic users or login
+	Sessions            *auth.SQLiteSessionStore        // separately issued sessions, HTTPS only; no login route
+	Setup               *auth.SetupService              // optional first-login setup surface; nil means no setup routes
+	Readiness           func(ctx context.Context) error // optional /readyz probe; nil means the endpoint answers 404 (production-only, TP2 round 37 Q7/Q10)
+	Files               TenantFileService               // optional, tenant-scoped Files API
+	FileQuota           TenantFileQuota                 // required for any Files upload; nil fails closed
+	FileMutationBarrier FileMutationBarrier             // required for quota-sensitive file writes/deletes
+	SiteCatalog         *sites.Catalog                  // opt-in tenant site/domain metadata API
+	DomainTXTLookup     sites.TXTLookup                 // required for domain proof completion
+	SiteHostingPaths    *sites.HostingPaths             // optional read-only renderer config; never from request data
 }
 type failure struct {
 	Error struct {
@@ -62,6 +64,34 @@ func (s *Server) Handler() http.Handler {
 		}
 		writeJSON(w, 200, map[string]string{"status": "ok"})
 	})
+	// /readyz (TP2 round 37, Comment C — Q1–Q10 decided, issue #1
+	// comment 7410700094): loopback-only, status only. It answers
+	// one question — is the daemon, as the panel user, able to serve
+	// the panel right now — by calling the injected readiness func
+	// (Option A). 200 {"status":"ready"} when the func succeeds;
+	// 503 {"status":"not_ready"} with NO reason when it fails (the
+	// cause goes in the daemon log, never in the response — Q2);
+	// 404 when no readiness func is configured, which is the dev
+	// path (production-only endpoint — Q7). No activated owner is
+	// required (Q5 — the daemon must be ready before first login);
+	// no separate session-store check (Q6 — same DB); the probe is
+	// read-only and repeatable (a failing probe writes nothing).
+	mux.HandleFunc("/readyz", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" {
+			w.Header().Set("Allow", "GET")
+			fail(w, 405, "method_not_allowed")
+			return
+		}
+		if s.Readiness == nil {
+			fail(w, 404, "not_found")
+			return
+		}
+		if err := s.Readiness(r.Context()); err != nil {
+			writeJSON(w, 503, map[string]string{"status": "not_ready"})
+			return
+		}
+		writeJSON(w, 200, map[string]string{"status": "ready"})
+	})
 	mux.HandleFunc("/api/v1/version", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "GET" {
 			w.Header().Set("Allow", "GET")
@@ -78,6 +108,26 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/files/content", s.protected(s.fileContent))
 	mux.HandleFunc("/api/v1/sites", s.protected(s.siteCollection))
 	mux.HandleFunc("/api/v1/sites/", s.protected(s.siteResource))
+	if s.Setup != nil {
+		// First-login + MFA-reset setup surface (D1/D-H, TP2 rounds
+		// 9/12/13/16). Registered only when the setup service is
+		// configured; a server without it answers 404 for these paths,
+		// as for the nonexistent login routes. The acts are fenced by
+		// setupProtected (setup session only, never a dev token, never
+		// an ordinary session). The two issuance paths share one
+		// fenced surface: POST /setup/first-login presents the
+		// bootstrap secret; POST /setup/mfa-reset presents the reset
+		// grant; POST /setup/total-loss presents the total-loss
+		// secret (TP2 round 22); the sub-steps live under
+		// /setup/first-login.
+		mux.HandleFunc("/setup/first-login", s.setupFirstLogin)
+		mux.HandleFunc("/setup/mfa-reset", s.setupMFAReset)
+		mux.HandleFunc("/setup/total-loss", s.setupTotalLoss)
+		mux.HandleFunc("/setup/first-login/password", s.setupProtected(s.setupPassword))
+		mux.HandleFunc("/setup/first-login/mfa/begin", s.setupProtected(s.setupMFABegin))
+		mux.HandleFunc("/setup/first-login/mfa/confirm", s.setupProtected(s.setupMFAConfirm))
+		mux.HandleFunc("/setup/first-login/complete", s.setupProtected(s.setupComplete))
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var raw [8]byte
 		_, _ = rand.Read(raw[:])
