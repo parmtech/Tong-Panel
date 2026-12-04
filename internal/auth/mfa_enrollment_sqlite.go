@@ -70,6 +70,12 @@ func (s *MFAEnrollmentStore) BeginTrusted(ctx context.Context, tenant, identity 
 	// reservation, so a connection or SQLite wait cannot consume its window.
 	now := s.now().UTC()
 	expiry := now.Add(10 * time.Minute).Format(time.RFC3339Nano)
+	// A revoked enrollment is replaceable, like an expired pending one:
+	// the MFA reset revokes the old enrollment, and the fresh enrollment
+	// that follows must be able to start. The DO UPDATE resets the row
+	// to pending (clearing activated_at/revoked_at, which the CHECK
+	// requires for a pending row). A live pending or active enrollment
+	// is never overwritten — the WHERE clause excludes both.
 	res, err := conn.ExecContext(ctx, `INSERT INTO mfa_totp_enrollments(identity_id,secret_envelope,status,pending_expires_at)
 		SELECT i.id,?,'pending',? FROM identities i
 		JOIN memberships m ON m.identity_id=i.id
@@ -77,9 +83,13 @@ func (s *MFAEnrollmentStore) BeginTrusted(ctx context.Context, tenant, identity 
 		WHERE i.id=? AND m.tenant_id=? AND i.disabled=0 AND t.status='active'
 		ON CONFLICT(identity_id) DO UPDATE SET
 			secret_envelope=excluded.secret_envelope,
-			pending_expires_at=excluded.pending_expires_at
-		WHERE mfa_totp_enrollments.status='pending'
-			AND julianday(mfa_totp_enrollments.pending_expires_at)<=julianday(?)`,
+			pending_expires_at=excluded.pending_expires_at,
+			status='pending',
+			activated_at=NULL,
+			revoked_at=NULL
+		WHERE (mfa_totp_enrollments.status='pending'
+			AND julianday(mfa_totp_enrollments.pending_expires_at)<=julianday(?))
+			OR mfa_totp_enrollments.status='revoked'`,
 		envelope, expiry, identity, tenant, now.Format(time.RFC3339Nano))
 	if err != nil {
 		return nil, err
@@ -211,6 +221,33 @@ func (s *MFAEnrollmentStore) ConfirmTrusted(ctx context.Context, tenant, identit
 	}
 	committed = true
 	return true, nil
+}
+
+// RevokeActiveTrusted marks the active enrollment revoked, in the
+// caller's writer transaction. The update is conditional on the exact
+// envelope snapshot the caller re-read in the same transaction, so a
+// concurrent enrollment change aborts the reset. The revoked row keeps
+// its envelope and activated_at; the audit event records the reset, so
+// the old enrollment stays correlatable after the fact. A fresh
+// enrollment may then begin over the revoked row (see BeginTrusted).
+func (s *MFAEnrollmentStore) RevokeActiveTrusted(ctx context.Context, conn *sql.Conn, identity, envelope string, nowTime time.Time) error {
+	if s == nil || conn == nil || !validMFAIdentity(identity) {
+		return ErrMFAEnrollmentUnavailable
+	}
+	result, err := conn.ExecContext(ctx,
+		"UPDATE mfa_totp_enrollments SET status='revoked',revoked_at=? WHERE identity_id=? AND status='active' AND secret_envelope=?",
+		nowTime.Format(time.RFC3339Nano), identity, envelope)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return ErrMFAEnrollmentUnavailable
+	}
+	return nil
 }
 
 // VerifyActive checks only an already-confirmed encrypted seed, then consumes
