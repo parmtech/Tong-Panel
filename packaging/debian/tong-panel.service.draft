@@ -1,0 +1,100 @@
+# DRAFT — tong-panel.service (production unit file), NOT SHIPPED.
+#
+# This file is a DESIGN ARTEFACT ONLY. It is NOT installed by the dev
+# package, NOT installed by any package today, and NOT written by the
+# installer. It records the production unit file's shape from the
+# decided service shape, so the release package can carry it when it is
+# built (TP2 round 24, Comment A, issue #1 comment 7406113851).
+#
+# GUARDS (TP2 round 26, Comment C O1, issue #1 comment 7406545595):
+# - This draft MUST NOT be added to scripts/build_deb.sh's install list.
+#   The build script installs files explicitly (one `install -D` per
+#   file), so a draft file in this directory does NOT leak into the .deb
+#   unless someone adds it — do not add it.
+# - The `.draft` suffix is deliberate: this file must not be mistaken
+#   for a shippable unit file. systemd never loads a `.service.draft`
+#   file; the shippable file is `tong-panel.service`, owned by the
+#   release package.
+# - The installer MUST NOT write this file (TP2 round 24, Comment A):
+#   the installer *starts* the service at Stage 7; it does not own the
+#   service unit — the package is the unit of installation, the
+#   installer is the orchestrator. The unit file is placed into the
+#   package payload by the build script and installed by dpkg (TP2
+#   round 26, Comment C F5) — NOT by the postinst.
+#
+# DECIDED VALUES recorded here (so the shipped unit carries them):
+# - User=tong-panel, no DynamicUser (TP2 round 10, Q2 — the user is
+#   created by the .deb postinst, never by the installer).
+# - StateDirectory=tong-panel (TP2 round 10, Q3 — the .deb owns the
+#   /var/lib/tong-panel/ tree).
+# - Restart policy (TP2 round 10, Q10): Restart=on-failure,
+#   RestartSec=2s, StartLimitBurst=5, StartLimitIntervalSec=60s — 5
+#   attempts in a minute, then stopped. Recorded here per TP2 round 25,
+#   Comment B (issue #1 comment 7406276326); TP3 verifies the shipped
+#   unit carries these values when the release package lands.
+# - Loopback-only HTTP behind nginx as TLS terminator (TP2 round 10,
+#   Q7): the daemon listens on 127.0.0.1:8090; nginx proxies the panel
+#   origin and must not proxy /readyz or /metrics publicly.
+# - No environment in the unit itself: the drop-in
+#   (tong-panel.service.d/installer.conf, written by the installer at
+#   Stage 4) sets TONG_PANEL_CONFIG=/etc/tong-panel/panel.conf only
+#   (TP2 round 16; TP6 §5.2). No TONG_DEV_SQLITE_DB, no token, no
+#   secrets in env.
+#
+# UNDECIDED — depends on D-C (the daemon shape, TP2's decision):
+# - ExecStart: the production binary path is D-C's, not decided here.
+#   The path below is the RECOMMENDATION from the D-C design (round 13,
+#   §3: /usr/libexec/tong-panel/tongd, following the dev package layout
+#   with -dev dropped) — a placeholder until TP2 confirms D-C. Do NOT
+#   ship this file with this path unconfirmed.
+# - The hardening block below mirrors the dev unit's
+#   (tong-panel-dev.service) as a starting point; confirm it at the
+#   release package. ProtectSystem=strict is decided (round-13 design
+#   §3); the rest is carried over, not separately decided for
+#   production.
+# - After/Wants=network-online.target is the draft's choice (a service
+#   that must serve HTTP on start); confirm at the release package.
+[Unit]
+Description=Tong Panel production service
+After=network-online.target
+Wants=network-online.target
+Documentation=https://github.com/parmtech/Tong-Panel
+# Restart policy (TP2 round 10, Q10): bounded retries for transient
+# failures, then stopped — a config error is deterministic and would fail
+# the same way on every restart. 5 attempts in a minute, then stopped.
+StartLimitBurst=5
+StartLimitIntervalSec=60s
+
+[Service]
+Type=simple
+User=tong-panel
+StateDirectory=tong-panel
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/tong-panel
+# D-C: the production binary path is UNDECIDED (depends on D-C, the
+# daemon shape). The path below is the round-13 design recommendation
+# (/usr/libexec/tong-panel/tongd) — a placeholder until TP2 confirms D-C.
+ExecStart=/usr/libexec/tong-panel/tongd
+Restart=on-failure
+RestartSec=2s
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictRealtime=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target
