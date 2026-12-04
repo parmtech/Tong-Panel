@@ -12,3 +12,7 @@ var errBootstrapUnsupportedPlatform = errors.New("local owner bootstrap is suppo
 func requireBootstrapPlatform() error { return errBootstrapUnsupportedPlatform }
 
 func requireSecureOwner(os.FileInfo) error { return errBootstrapUnsupportedPlatform }
+
+func requireOwnedByUID(os.FileInfo, int) error { return errBootstrapUnsupportedPlatform }
+
+func fileOwnerUID(os.FileInfo) (int, error) { return 0, errBootstrapUnsupportedPlatform }
