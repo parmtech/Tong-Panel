@@ -17,7 +17,11 @@ import (
 
 // BrowserCookieName is host-bound when served over HTTPS (no Domain attribute).
 const BrowserCookieName = "__Host-tong_session"
-const MaxSessionLifetime = 24 * time.Hour
+
+// MaxSessionLifetime is the decided ADR-009 absolute session lifetime
+// (12 hours). It is an alias for SessionAbsoluteLifetime; no session may
+// outlive it, and rotation preserves the original absolute expiry.
+const MaxSessionLifetime = SessionAbsoluteLifetime
 const maxSessionEntries = 10000
 
 var ErrInvalidSession = errors.New("invalid session request")
