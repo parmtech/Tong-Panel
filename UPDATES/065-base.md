@@ -1,0 +1,6 @@
+### Journal — 2026-12-02T11:08:41+11:00 — tracker recheck and handoff resume (45a8152)
+
+A targeted read at 2026-12-02T00:08:38Z–00:08:41Z reconfirmed PR #171 is open/draft/unmerged at published and integration head 6c9e20e2d68267e2fc634ac296e273af51cbcf89. All 16 Actions runs succeeded; 30/31 checks are terminal-success, while #134417046900 remains stale in_progress/success and combined status remains pending/0 contexts. Issue #172 remains open with 0/12 DoD items, 81 comments and updated_at=2026-12-01T23:11:38Z; latest comment #7328984597 remains the newest. This was targeted, not a full reconciliation or current Projects v2 audit; the latest membership read remains 23:50:46Z–23:50:48Z and returned zero items, so individual approvals remain unknown.
+
+The local candidate remains unpushed at 45a8152, 174 ahead/0 behind. The worktree has 20 modified paths, including two test-only changes. Root reran node --test web/test/acme-preflight.test.mjs: 11/11 passed. The Playwright attempt still failed before assertions because TONG_UI_FIXTURE_BINARY was unset. No hosted exact-head CI or Linux runtime exists for these edits. Active machine-state aliases now point to documentation_handoff_refresh_2026_12_02T11_08_41_PLUS11; independent read-only Markdown, JSON and blueprint audits remain pending. No GitHub write occurred and no gate changed.
+
