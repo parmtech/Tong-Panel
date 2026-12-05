@@ -1,0 +1,10 @@
+### Journal — 2026-12-02T08:23:40+11:00 — P1 release-manifest duplicate-name regression (`120e06f`)
+
+Unpushed local commit `120e06f361dcae4f89de1b2967779592c3b8d7b0` (tree `3f2b0ecdf1ff3939f4c1a609fae61654e7cfd8d1`, parent `814db3e5b9d72eca9bf3b87f8ad886dded14481b`) is 158 ahead/0 behind published PR #171 head `6c9e20e2d68267e2fc634ac296e273af51cbcf89`. The worktree contains only 18 modified handoff documents (17 Markdown plus `docs/AI_AGENT_STATE.json`); source/test/workflow paths are clean, with no untracked files.
+
+- **Change:** test-only P1 release-manifest model coverage rejects a nested duplicate artifact `name` using an ephemeral fixture key. No product runtime behavior or acceptance policy changed.
+- **Exact-head results (`120e06f`):** P3 Go package passed (0.295s); focused P1 cookie-guard API test passed (0.307s); P1 release-manifest model suite passed (0.311s); Linux/amd64 `./internal/api` test package compiled only. The cookie DELETE test documents current blanket denial (403/no mutation); it does not establish handler-side session revalidation, cover bearer DELETE, or cover other Files operations.
+- **Prior-head results:** `scripts/test_verify_dev_deb.py` reported 3 passed/9 fixture skips because `dpkg-deb` was unavailable at `814db3e`. P4 matrix-auditor 37/37 and P2 scheduled-backup handoff model 18/18 remain scoped to `af077a6`; Windows Go 1.27.4 `./cmd/tongbackup` remains scoped to `aa330ef`.
+- **Limits/status:** no hosted exact-head CI, Linux runtime for the quota test, race, or guest result exists for `120e06f`. P2 published tuple consistency/acceptance remains open; P4 path validation retains the stable-parent assumption. All P0/P1/P2 approval, security, accessibility, production, merge, deployment, and release gates remain open. Do not push, merge, deploy, or release.
+- **Tracker readback:** latest reported progress-only comment #7326293380 was posted/read back at 21:28:05Z and describes this local HEAD. Earlier #7325957337 at 21:14:28–21:14:36Z described `814db3e`. Both are progress-only; no native ProjectV2 review was performed.
+
