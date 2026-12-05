@@ -1,0 +1,6 @@
+### Journal — 18 November 2026, 17:58:18–17:58:33 UTC — published PR and tracker read
+
+During the 17:58:18–17:58:33 UTC REST read on 18 November 2026, PR #171 was open, draft, unmerged and mergeable at `6c9e20e2d68267e2fc634ac296e273af51cbcf89` against main `0aad68e81138a0f226e83e401f90bae4d0b6bddc`. All 16 Actions runs succeeded. Thirty of 31 check runs completed. All 31 reported a `success` conclusion, including #134417046900, which still reported `in_progress` with `completed_at=2026-11-17T22:27:02Z`. Combined status was `pending` with zero contexts. Issue #172 was open. Its body recorded 0/12 DoD items checked, all nine approvals false and product support false. Issues #152 and #155 were open and design-only. Human accessibility review remains pending in #155.
+
+The 17:58:18–17:58:33Z REST window covers the PR state, head and base, main, Actions totals, check runs, combined status, #172 body-reported DoD/approvals, and the open design-only status of #152 and #155. A timestamp at the end of the window denotes that the result had been observed by then. Earlier endpoint-specific reads retain their dates for the integration ref, PR reviews, custom fields, body openings, whole-body measurements, comments and individual jobs. The project publication hold remains in force until #134417046900 becomes terminal and the PR, refs and tracker receive a fresh read.
+
