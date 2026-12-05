@@ -1,0 +1,9 @@
+### Journal — 2026-12-02T07:41:36+11:00 — P4 validation, P2 handoff and Windows restore follow-ups (`aa330ef`)
+
+Unpushed local commit `aa330ef9e965c943737211c191a20bdd9daa2064` (tree `ea0edb2b5c0f7ba165e01e783cd1f8c43113a07f`, parent `d70f3b82d4cb19a6e108ad771a3f9fe2180367f9`) is 152 ahead/0 behind the published PR #171 head `6c9e20e2d68267e2fc634ac296e273af51cbcf89`.
+
+- **Changes since `3d1bf8c`:** `66ab99c` adds the oversized-matrix P4 CLI regression; `be06596` adds a non-Linux restore refusal test; `b83a0a2` hardens P4 matrix-path/root-error handling with a documented stable-parent assumption; `d70f3b8` checks P2 scheduled-run tuple/revision consistency; and `aa330ef` requires a returned `run_id`. These are local prototype/test changes, not product-runtime or acceptance changes.
+- **Exact-head verification:** root reran the P4 matrix-auditor suite (37/37), P2 scheduled-backup handoff model suite (18/18), and Windows Go 1.27.4 `go test -count=1 -mod=readonly -timeout=120s ./cmd/tongbackup` (passed). Only these three suites ran at `aa330ef`.
+- **Earlier evidence:** results for P3 deploy-recovery, P4 (33/33), workflow path filters (9/9), P2 package lifecycle (33/33), and restore CLI `py_compile` remain scoped to `07862dc`; the Linux restore CLI runtime was not run on the Windows host. The P4 suite passed 34/34 at `3d1bf8c`; the focused P4 suite was agent-reported 35/35 at `66ab99c`.
+- **Limits/status:** no hosted exact-head CI, Linux restore runtime, race, or guest result exists for `aa330ef`; the non-Linux restore test has no hosted Windows runner. P4 validated-path handling still assumes the resolved target and parent remain stable. P2 handoff validation does not roll back side effects from `deliver`. All approval, security, production, accessibility, merge, deployment, and release gates remain open. Do not push, merge, deploy, or release.
+
