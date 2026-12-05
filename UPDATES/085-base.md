@@ -1,0 +1,10 @@
+### Journal — 2026-12-02T00:59:27+11:00 — actual-handler Site Details keyboard regression (`86cbc82`)
+
+Unpushed test-only commit `86cbc8203791dc70918337d12ab3d5903db0a6b8` (tree `4d52068c3723a19cea91f21317a53d429a1468ff`, parent `a6f9baa0866b3acf618572887b558e0f7c9faa30`) is 123 ahead/0 behind the published integration ref. It extends `tools/ui-browser/jobs.spec.mjs` to check the opener's `aria-expanded` state during Site Details open/close, confirms Escape on the opener leaves the panel open, and confirms Escape with focus in the panel closes it and restores focus. Existing keyboard Close-button assertions remain.
+
+The test uses the authenticated local TLS fixture and reads Site Details through the actual Go handler with synthetic SQLite-backed fixture identities/catalog data. The Go fixture built on Windows/amd64 with portable Go 1.27.4 and `CGO_ENABLED=0`; the focused Playwright case passed 1/1 using Chromium. Root independently repeated it after an independent review found no blocker. No product behavior changed.
+
+At parent `a6f9baa`, the full root Go module suite passed with `go test ./... -count=1` on Windows/amd64 and the full web Node suite passed 204/204 on Node v22.23.2; commit `86cbc82` changes no Go or `web/test` inputs. Linux test binaries for `cmd/tongbackup`, `internal/api`, and `internal/files` compiled for linux/amd64 with CGO disabled but could not execute without a Linux runtime. Race, vet, full browser at this new head, and hosted exact-head CI remain pending. No guest or production validation is implied.
+
+The 14:01:54Z–14:02:02Z GitHub recheck found PR #171 still draft/open/unmerged at published head `6c9e20e`; all 16 Actions runs succeeded, 30/31 checks are terminal success, and #134417046900 remains `in_progress/success`. Issue #172 remains open at 0/12 body DoD; progress-only comment [#7313539225](https://github.com/parmtech/Tong-Panel/issues/172#issuecomment-7313539225) was read back. No owner/security/acceptance/publication/production gate changed.
+
