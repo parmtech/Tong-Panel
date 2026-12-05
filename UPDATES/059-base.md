@@ -1,0 +1,8 @@
+### Journal — 2026-12-02T12:34:28+11:00 — alias repair and related-issue refresh
+
+- Read-only GitHub check at 2026-12-02T01:26:01Z–01:26:05Z found issues #1, #2, #3, #4 and #6 all open. #1 and #6 comments leave owner/security decisions unapproved; #2–#4 have no comments. The active 17-file tracker paragraph now records this separate window; no approval or gate closure was inferred.
+- Repaired seven stale top-level current_* state objects, stale scalar source/handoff pointers and the pointer precedence note. The active machine-state handoff is `documentation_handoff_refresh_2026_12_02T12_26_39_PLUS11`, and the source, roster and issue readback refs resolve. Independent alias and tracker audits are running.
+- Updated current candidate wording from 20 paths/two tests to 21 paths/three named test-only files; updated the ADR-009 issue routing in AI_AGENT_START_HERE. Historical UPDATES entries retain their original counts as historical snapshots.
+- Quota evidence review confirmed scanner and restore-lab wording, with P2 row 9 still UNMET. The committed exact-HEAD Linux API test binary was cross-compiled but not run; the uncommitted full-row quota/reservation snapshot enhancement has not been compiled or run. Node ACME remains previously verified 11/11; Playwright setup still failed before assertions because TONG_UI_FIXTURE_BINARY was unset.
+- Three subagents are configured as `gpt-6-luna` with max reasoning for distinct read-only audits. The platform does not expose their actual serving-model identity. Sol’s prior focused review is complete and its slot released. No GitHub writes, push, merge, deploy or release occurred; no gate changed.
+
