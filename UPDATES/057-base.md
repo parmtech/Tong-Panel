@@ -1,0 +1,9 @@
+### Journal — 2026-12-02T12:48:41+11:00 — live GitHub state refresh
+
+- Targeted PR/CI read at 01:44:48Z–01:44:55Z: PR #171 is still open/draft/unmerged at published head 6c9e20e; the integration ref matches. Actions are 16/16 success. Of 31 check-runs, 30 succeeded; #134417046900 remains stale `in_progress/success`, so combined status remains pending/0 contexts. Local 45a is still separate and unpushed.
+- Issue #172/comment/Projects v2 read at 01:44:55Z–01:45:05Z: open, 81 comments, unchanged `updated_at=2026-12-01T23:11:38Z`; REST fields are empty and no ProjectV2 item is linked. Latest comment #7328984597 says individual approvals were not enumerated and acceptance gates remain open; no exact-text comparison or approval inference was made.
+- Issues #152/#155 were reread at 01:43:38Z–01:43:51Z: both remain open with one comment each and unchanged update times. #152 remains design-only with no backup-policy decision; #155 still has no human accessibility/usability acceptance. Issues #1/#2/#3/#4/#6 remain as recorded in their 01:26:01Z–01:26:05Z read.
+- The 17 active tracker paragraphs now record all four separate windows. The current worktree remains 21 paths: 17 Markdown files, machine-state JSON, and three test-only files. No runtime source or workflows changed.
+- The Linux workflow requires the test on a pushed/PR ref; no local Linux/Go runtime is available, and no authorized ref exists for the uncommitted assertion enhancement. No tests, workflow dispatch, external writes, push, merge, deploy, or release occurred. P2 row 9 and P3 entry remain unmet/not proven; all owner, security, accessibility, and publication gates remain open.
+- Three distinct read-only subagent tasks are active with `gpt-6-luna`/max requested; actual serving-model identity is unavailable from the platform. Sol is complete and released.
+
