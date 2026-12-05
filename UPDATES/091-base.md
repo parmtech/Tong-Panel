@@ -1,0 +1,6 @@
+### Journal — 18 November 2026, 19:43:16 UTC — fixture-backed contrast result and tracker readback
+
+Using Go 1.27.4 from a temporary toolchain, QA built the fixture from `7427227`. The focused actual-handler Playwright contrast test passed 1/1 at 11.4238:1 in each theme. The full Jobs and responsive Playwright suites are running separately, with both results pending. With Go available, the progress comment also reports 19/19 asset-inventory and 8/8 smoke-environment tests in each Python mode. The earlier Go-dependent skip and the absence of a fixture at the 19:37:27 UTC checkpoint remain recorded below.
+
+The coordinator’s 19:37 UTC PR/ref and check read again found published head `6c9e20e` and check #134417046900 still `in_progress/success`. The latest progress comment was posted at 19:42:32 UTC. Targeted REST readback at 19:43:11–19:43:16 UTC showed 41 comments and issue `updated_at=2026-11-18T19:42:32Z`. Issue #172 remains open at 0/12 with the recorded approvals and product support false. P2 row 9 remains **UNMET**. The publication hold, #152 design-only status, and #155 human review remain in place. [Progress comment](https://github.com/parmtech/Tong-Panel/issues/172#issuecomment-6989550408)
+
