@@ -1,0 +1,9 @@
+### Journal — 2026-12-02T08:13:03+11:00 — P1 guard/verifier tests and P3 proof (`814db3e`)
+
+Unpushed local commit `814db3e5b9d72eca9bf3b87f8ad886dded14481b` (tree `af21fab23c8693c63b3446d99dd8d7f8a4a745bb`, parent `64ff088fb840a87fcb005c2619770059c0916677`) is 157 ahead/0 behind published PR #171 head `6c9e20e2d68267e2fc634ac296e273af51cbcf89`. The worktree contains only 18 modified handoff documents (17 Markdown plus `docs/AI_AGENT_STATE.json`); source/test/workflow paths are clean, with no untracked files.
+
+- **Changes:** `06c1345` requires candidate-verified and candidate-started proofs for P3 `RequestSwitch` alongside health/artifact. `af077a6` adds Linux-tagged P2 `TestQuotaConfigureRetainsStateForArchiveStage`. `814db3e` adds/refines test-only P1 cookie DELETE guard and package-verifier cases. These do not add product runtime behavior or acceptance evidence.
+- **Exact-head results (`814db3e`):** P3 Go package passed (0.299s); focused P1 cookie-guard API test passed (0.349s); Linux/amd64 `./internal/api` test package compiled only; `scripts/test_verify_dev_deb.py` reported 3 passed and 9 fixture skips because `dpkg-deb` was unavailable. The cookie DELETE test documents current blanket denial (403/no mutation); it does not establish handler-side session revalidation, cover bearer DELETE, or cover other Files operations.
+- **Prior-head results:** P4 matrix-auditor suite 37/37 and P2 scheduled-backup handoff model suite 18/18 remain scoped to `af077a6`. The Windows Go 1.27.4 `./cmd/tongbackup` result remains scoped to `aa330ef`.
+- **Limits/status:** no hosted exact-head CI, Linux runtime for the quota test, race, or guest result exists for `814db3e`. P2 published tuple consistency/acceptance remains open; P4 path validation retains the stable-parent assumption. All P0/P1/P2 approval, security, accessibility, production, merge, deployment, and release gates remain open. Do not push, merge, deploy, or release.
+
