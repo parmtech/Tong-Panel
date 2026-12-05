@@ -1,0 +1,14 @@
+### Journal — 18 November 2026, 17:53:18 UTC — Home browser and CLI verification, Files QA in progress
+
+At 17:53:18 UTC on 18 November 2026, local branch `codex/tong-panel-candidate-20261116` remained at unpushed `dc5827b737d8bb1ba67da9a3d482ef4aabcfd9dc`, tree `f31c12f19ea836548f318f1dd7460c666963d805`, parent `7ace32aa9d67e7358cd7f5534480180ca2c49399`, committed at 17:30:34 UTC. Of 23 modified tracked paths, 13 were handoff documents, six belonged to Home/search, two to Files pagination and two to CLI preflight. There were zero untracked paths. The three source slices remained uncommitted. The branch was 88 commits ahead of the integration ref and zero behind.
+
+**Home/search.** The coordinator ran the Home/search Node suite (3/3), verified that TypeScript 5.9.3 reproduced the embedded `app.js` byte-for-byte, and passed the focused Playwright case (1/1) at 320×640. It made zero tenant-data requests. Axe reported zero violations in light and dark modes for that case. Issue #155 still awaits human accessibility and usability review. The six paths were `cmd/tongd/ui/index.html`, `cmd/tongd/ui/style.css`, `web/src/app.ts`, `cmd/tongd/ui/app.js`, `web/test/module-search.test.mjs`, `tools/ui-browser/jobs.spec.mjs`.
+
+**Files pagination.** The latest Files pagination edits address row order, consistency with the requested `after` cursor and prefix, and rejection of malformed raw UTF-8 while parsing. The earlier 38/38 Files result and the coordinator’s 180/180 full web result predate this hardening. Verification of the current Files patch is pending. The two paths were `cmd/tongd/ui/files-explorer.mjs` and `web/test/files-explorer.test.mjs`.
+
+**CLI preflight.** The coordinator independently ran Go tests for `./cmd/tongctl` and `./internal/preflight` successfully. The author recheck found no issue. The author’s earlier report counted 13 focused tests and subtests and 63 across the package. The two paths were `cmd/tongctl/main.go` and `cmd/tongctl/preflight_test.go`.
+
+**Proposed SBOM asset check.** Sol completed a read-only design review for a possible SBOM asset-inventory check. The proposed check would compare the byte length and SHA-256 of each expected checkout asset with the response served by the daemon extracted from the package. Requests for known URLs cannot establish whether the binary embeds additional unknown assets. This is an unimplemented proposal. Provenance, licence coverage, signing and release approval remain open. Sol was configured as `gpt-6.1-sol` with Medium reasoning. Serving identity and effective reasoning effort were unavailable.
+
+The published GitHub observation remains 17:27:58 UTC at `6c9e20e`. Check #134417046900 remains nonterminal, the publication hold continues, P2 row 9 is **UNMET**, #152 remains design-only and #155 awaits human review. Issue #172’s body records 0/12 with all nine approvals and product support false.
+
