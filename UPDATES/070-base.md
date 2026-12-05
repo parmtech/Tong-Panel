@@ -1,0 +1,11 @@
+### Journal — 2026-12-02T09:23:45+11:00 — Focused test-only coverage refresh (`45a8152`)
+
+Unpushed local commit `45a815242d07790e628170356f3d4d3c2710775e` (tree `0e5554dbdabad23cad44b3add1f34be98c0e5fa6`, parent `08b3d31f627bac4bf11ddb2f5522cd3f6e553075`) is 174 ahead/0 behind published PR #171 head `6c9e20e2d68267e2fc634ac296e273af51cbcf89`.
+
+- **Change:** test-only P2 retry, restore-generation and schedule-run assertions; P1 release-manifest artifact-count coverage; P4 migration-review canonicalization coverage; and P5 plugin-capability and placement regressions. No product runtime or policy changed.
+- **Exact-head results (`45a8152`):** seven suites passed: P2 retry 73/73 (0.074s), P2 restore-generation 22/22 (0.007s), P2 schedule-run 18/18 (0.009s), P1 release-manifest Go package (0.309s), P4 migration-review Go package (0.275s), P5 plugin-capability Go package (0.260s), and P5 placement Go package (0.977s). Go tests used portable Go 1.27.4.
+- **Workflow scope:** an audit confirms all seven paths are selected by PR/main-push filters and invoked by dedicated or matrix jobs. This is workflow eligibility, not hosted execution.
+- **P3 backlog:** the read-only scan found no worthwhile additional deploy-recovery test-only gap. The entry plan remains NOT PROVEN; further P3 entry is approval-bound pending approved P1/P2 contracts and the P3-04 artifact/release-history and P3-07 deploy-state-machine/route-switch decisions. This is a blocker/decision requirement, not a request for approval now; the exact-head 45a suites remain the current bounded delivery.
+- **Limits/status:** no hosted exact-head CI, race, Linux quota runtime, or guest result exists for `45a8152`. All owner/security, P0/P1/P2 acceptance, accessibility, production, merge, deployment, and release gates remain open. Do not push, merge, deploy, or release.
+- **Tracker:** fresh targeted read at 22:25:05Z–22:25:09Z found PR #171 open/draft/unmerged at published/integration head `6c9e20e2d68267e2fc634ac296e273af51cbcf89` and #172 open at 0/12 with empty REST `issue_field_values`. Comment [#7327828434](https://github.com/parmtech/Tong-Panel/issues/172#issuecomment-7327828434) was read back at 22:25:31Z with the exact `45a8152` body; issue count was 80.
+
